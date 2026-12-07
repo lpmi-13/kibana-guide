@@ -1,5 +1,7 @@
 # Kibana Guide
 
+Live at https://labs.iximiuz.com/playgrounds/kibana-guide-4b932cb4
+
 A self-contained Docker Compose guide to production-style investigation and analysis in the Kibana UI, using Elastic Stack 9.5.2. Its catalog contains 22 core scenarios across Discover/KQL, ES|QL, supplied dashboards, APM and traces, infrastructure metrics, and alert triage. Every scenario uses only free, open-source Basic-tier Kibana features — no Platinum, Enterprise, or subscription-gated surface is required. The original live `slow-payments` exercise remains available as a legacy pack.
 
 The interactive experience runs directly in the learner's Kibana tab. A local same-origin gateway injects the coach runtime and proxies its authenticated learning WebSocket, so Chrome, Vivaldi, Firefox, and other modern browsers need no extension or other installation. Playwright is limited to headless reference recordings and compatibility checks; it is not a streamed learner browser. See [PLAN.md](PLAN.md) for the larger scenario catalog and delivery roadmap.
