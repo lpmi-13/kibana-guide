@@ -358,10 +358,24 @@ def validate_result_contains(session, _action, evidence, validator):
     table = evidence.get("esql_result")
     if not isinstance(table, dict):
         return True
+    return _result_shows(session, table, validator, table.get("values") or [])
+
+
+def validate_result_leads_with(session, _action, evidence, validator):
+    """The ES|QL table the search showed has the expected value (in ``column`` when one is named) in one
+    of its first ``rows`` rows, which the learner sees without scrolling: the query's SORT or WHERE put it
+    there. When the service could not run the query the table is unknown, which is not a failure."""
+    table = evidence.get("esql_result")
+    if not isinstance(table, dict):
+        return True
+    return _result_shows(session, table, validator, (table.get("values") or [])[:max(1, int(validator.get("rows") or 1))])
+
+
+def _result_shows(session, table, validator, rows):
     columns = table.get("columns") or []
     wanted = [index for index, name in enumerate(columns) if not validator.get("column") or _same(name, validator["column"])]
     cells = []
-    for row in table.get("values") or []:
+    for row in rows:
         for index in wanted:
             cell = row[index] if index < len(row) else None
             cells.extend(cell if isinstance(cell, list) else [cell])
@@ -400,6 +414,7 @@ VALIDATORS = {
     "selected_entity": validate_inspected,
     "selected_value": validate_selected_value,
     "result_contains": validate_result_contains,
+    "result_leads_with": validate_result_leads_with,
     "app_is": validate_app,
     "pinned_fields": validate_pinned_fields,
     "answer_submitted": validate_answer_submitted,

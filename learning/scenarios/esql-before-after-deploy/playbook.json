@@ -6,20 +6,22 @@
     "title": "Release comparison",
     "field": "service.version",
     "query": "FROM lab-${run_id} | WHERE service.name == \"${param.incident.service}\" | STATS requests = COUNT(*), failures = COUNT(*) WHERE event.outcome == \"failure\" BY minute = BUCKET(@timestamp, 1 minute), service.version | EVAL failure_rate = ROUND(100.0 * failures / requests, 1) | KEEP minute, service.version, failure_rate | SORT failure_rate DESC, minute | LIMIT 200",
-    "row_evidence": "The highlighted row is ${truth.finding} in the minute of ${incident.rollout_clock}, when the rollout began, with a failure_rate of 100. Its failures began with the rollout, and every request it served in that minute failed."
+    "compare_query": "FROM lab-${run_id} | WHERE service.name == \"${param.incident.service}\" | STATS requests = COUNT(*), failures = COUNT(*) WHERE event.outcome == \"failure\" BY minute = BUCKET(@timestamp, 1 minute), service.version | EVAL failure_rate = ROUND(100.0 * failures / requests, 1) | KEEP minute, service.version, failure_rate | SORT minute DESC, service.version | LIMIT 200",
+    "row_evidence": "The highlighted row is ${truth.finding} in the minute of ${incident.rollout_clock}, when the rollout began, with a failure_rate of 100. Its failures began with the rollout, and every request it served in that minute failed. Next, check ${param.release.current} in the same minutes."
   },
   "overrides": {"demonstration_summary": {
     "title": "Release comparison complete",
     "checks": [
       {"title": "Query mode", "detail": "We switched Discover to ES|QL to count requests minute by minute."},
       {"title": "Failure rate per minute", "detail": "We worked out each release's failure rate for every minute, and Discover drew it as a chart."},
-      {"title": "When the failures began", "detail": "We read the first minute the new release failed. It was the minute its rollout began."}
+      {"title": "When the failures began", "detail": "We read the first minute the new release failed. It was the minute its rollout began."},
+      {"title": "The old release in the same minutes", "detail": "We sorted the rows by minute, so each minute showed both releases side by side. The old release failed none of its requests while the new one failed all of its requests."}
     ],
     "answer": {
       "finding": "${truth.finding}",
       "scope": "${truth.scope}",
       "conclusion": "${truth.conclusion}",
-      "evidence": "The ES|QL chart of each release's failure rate per minute shows ${truth.finding} at 100 from its rollout, and ${param.release.current} at 0."
+      "evidence": "The ES|QL chart of each release's failure rate per minute shows ${truth.finding} at 100 from its rollout. Sorted by minute, the rows show ${param.release.current} at 0 in the same minutes."
     }
   }},
   "goal_overrides": {
@@ -27,7 +29,7 @@
       "demonstration": {
         "narration": "I'll switch to ES|QL so we can work out a failure rate for each release, one minute at a time.",
         "reasoning": "KQL filters documents, but it can't work out numbers for each group.\n\nIn ES|QL, one pipeline can choose the data, group it by minute and by release with STATS, and work out a rate with EVAL.",
-        "evidence": "The query editor is now in ES|QL mode. We can count by minute and release now, but we haven't compared the releases yet."
+        "evidence": "The query editor is now in ES|QL mode, and Discover started the query with FROM lab-${run_id}. lab-${run_id} is the index that holds this incident's data, so we keep that line. We can count by minute and release now, but we haven't compared the releases yet."
       },
       "hints": [
         "Use the query mode that builds tables of results.",
@@ -38,13 +40,13 @@
     "isolate": {
       "title": "Chart each release's failure rate by minute",
       "concept": "BUCKET rounds each timestamp down to a fixed step, such as one minute. Grouping by that step and by a field gives one row for each value in each minute, and Discover draws those rows as a chart.",
-      "narration": "The report says a release began rolling out at ${incident.rollout_clock}, and both releases are serving requests. Work out each release's failure rate for every minute, so you can compare them over time.",
+      "narration": "The report says a release began rolling out at ${incident.rollout_clock}, and both releases are serving requests. After FROM lab-${run_id}, work out each release's failure rate for every minute, so you can compare them over time.",
       "reasoning": "Traffic changes through the hour, so a count of failures can rise with traffic alone. A rate for each minute compares each release with itself before and after the rollout, and with the other release in the same minutes.",
       "evidence": "The chart has a bar for each release in each minute, as tall as its failure rate.",
       "demonstration": {
-        "narration": "I'll keep ${param.incident.service}'s requests, count requests and failures for each minute with BUCKET, for each service.version, and work out the failure rate with EVAL.",
+        "narration": "I'll keep FROM lab-${run_id} and add the rest. I'll take only ${param.incident.service}'s requests, count requests and failures for each minute with BUCKET, for each service.version, and work out the failure rate with EVAL.",
         "reasoning": "The report says both releases have been serving since the rollout began at ${incident.rollout_clock}. Comparing them minute by minute shows whether the failures follow the release or the time. A rate, not a count, keeps changes in traffic out of the comparison.",
-        "evidence": "The highlighted chart has a bar for each release in each minute, as tall as its failure rate. Only ${param.release.new} has bars, and each one reaches 100. ${param.release.current} failed none of its requests, so its rate is 0 and it has no bars. Next, find the minute the failures began.",
+        "evidence": "The highlighted chart has a bar for each release in each minute, as tall as its failure rate. Only ${param.release.new} has bars, and each one reaches 100. ${param.release.current} has no bars, which could mean it failed nothing or served nothing. We'll check its rows once we know when the failures began. Next, find that minute.",
         "evidence_focus": {"kind": "registered", "names": ["kibana.esql_chart"]}
       },
       "accepts": [
@@ -56,8 +58,8 @@
       ],
       "hints": [
         "Work out a failure rate for each release, one minute at a time.",
-        "Use STATS … BY BUCKET(@timestamp, 1 minute), service.version for the counts, then EVAL for the rate.",
-        "Count requests and failures BY BUCKET(@timestamp, 1 minute), service.version, then work out 100.0 * failures / requests with EVAL. Show me can run the pipeline."
+        "Keep FROM lab-${run_id}, the index with this incident's data. After it, use STATS … BY minute = BUCKET(@timestamp, 1 minute), service.version for the counts, then EVAL for the rate.",
+        "Count requests and failures BY minute = BUCKET(@timestamp, 1 minute), service.version, then work out 100.0 * failures / requests with EVAL. Show me can run the pipeline."
       ]
     },
     "inspect": {
@@ -77,5 +79,70 @@
         "Read the row for ${truth.finding} in the minute of ${incident.rollout_clock}. Show me can point to it."
       ]
     }
-  }
+  },
+  "goal_inserts": [
+    {
+      "after": "inspect",
+      "goal": {
+        "id": "compare",
+        "title": "Check the old release in the same minutes",
+        "concept": "SORT decides which rows come first. Sorting by minute, newest first, puts the rows for each minute's releases next to each other.",
+        "narration": "Check ${param.release.current} in the same minutes as the new release. Change the SORT so the newest minute comes first with both of its releases, and read their failure rates.",
+        "reasoning": "A release with no bars in the chart could have failed nothing, or served nothing. Its rows show that it served requests in those minutes, and how many of them failed.",
+        "evidence": "${param.release.current}'s rows have a failure_rate of 0 in the same minutes where the new release's rows have 100.",
+        "demonstration": {
+          "narration": "I'll change only the SORT, so the newest minute comes first and each minute's two releases sit side by side.",
+          "reasoning": "${param.release.current} has no bars in the chart. That could mean it failed nothing, or that it served nothing. Its rows tell us which, with numbers we can read.",
+          "evidence": "The top rows pair each minute's two releases. The highlighted row is ${param.release.current}. It has a row, so it served requests in that minute, and its failure_rate of 0 means none of them failed. In the same minutes, ${truth.finding}'s rows are at 100.",
+          "evidence_focus": {
+            "kind": "esql_row",
+            "value": "${param.release.current}"
+          }
+        },
+        "requires": [
+          "inspect"
+        ],
+        "accepts": [
+          {
+            "action": "esql_submitted",
+            "validators": [
+              {
+                "kind": "query_contains",
+                "fields": [
+                  "FROM",
+                  "STATS",
+                  "${var.field}"
+                ]
+              },
+              {
+                "kind": "result_leads_with",
+                "column": "${var.field}",
+                "value": "${param.release.current}",
+                "rows": 4
+              }
+            ]
+          }
+        ],
+        "reference_action": {
+          "command": "enter_esql",
+          "target": "kibana.esql_editor",
+          "arguments": "${var.compare_query}"
+        },
+        "drifts": [
+          {
+            "action": [
+              "esql_submitted"
+            ],
+            "validators": [],
+            "note": "${param.release.current} isn't in the first rows yet. Sort by minute, newest first, so each minute shows both releases at the top."
+          }
+        ],
+        "hints": [
+          "Bring ${param.release.current}'s rows to the top of the table, beside the new release's rows for the same minutes.",
+          "Keep the query, and change its SORT to SORT minute DESC, service.version. The newest minute then comes first, with both of its releases.",
+          "Run the same query with SORT minute DESC, service.version, and read ${param.release.current}'s rows beside ${param.release.new}'s. Show me can run it."
+        ]
+      }
+    }
+  ]
 }

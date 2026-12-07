@@ -180,6 +180,29 @@ class PackRuleTests(unittest.TestCase):
                 checked += 1
         self.assertGreaterEqual(checked, 5)
 
+    def test_the_release_comparison_reads_the_old_release_beside_the_new_one(self):
+        """Discover draws no bar for a failure rate of 0, so the chart alone can't show that the old release
+        served requests and failed none. After the first failing minute, a step brings its rows to the top,
+        beside the new release's rows for the same minutes: rows further down don't count."""
+        entry = next(item for item in CATALOG if item["id"] == "esql-before-after-deploy")
+        session = self.session(entry, 7)
+        goals = session["playbook"]["goals"]
+        index = next(i for i, goal in enumerate(goals) if goal["id"] == "compare")
+        self.assertEqual(goals[index - 1]["id"], "inspect")
+        old, new = (session["manifest"]["parameters"]["release"][key] for key in ("current", "new"))
+        query = self.server.substitute(goals[index]["reference_action"]["arguments"], session)
+        self.assertIn("SORT minute DESC, service.version", query)
+        action = {"type": "esql_submitted", "actor": "learner", "details": {"query": query, "language": "esql"}, "state_after": {"query": query, "query_language": "esql"}}
+        evidence = {"assertions": {item["id"]: True for item in session["manifest"]["scenario"]["truth"]["assertions"]}}
+        table = lambda versions: {**evidence, "esql_result": {"columns": ["minute", "service.version", "failure_rate"],
+                                                              "values": [["13:59", version, 0 if version == old else 100] for version in versions]}}
+        trial = lambda: {**session, "completed_goals": {goal["id"] for goal in goals[:index]}}
+        self.assertIn("compare", self.server.evaluate_action(trial(), action, table([old, new, old, new]))["goals_progressed"])
+        ranked = self.server.evaluate_action(trial(), action, table([new] * 6 + [old]))
+        self.assertNotIn("compare", ranked["goals_progressed"])
+        self.assertEqual(ranked["outcome"], "drift")
+        self.assertIn(old, ranked["note"])
+
     def test_guided_prompts_say_what_to_look_for_not_which_field(self):
         """A guided step's opening prompt describes what to look for ("the field that gives the reason for
         each rejection"); the field's name is for a hint the learner asks for."""

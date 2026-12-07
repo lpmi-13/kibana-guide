@@ -110,6 +110,45 @@ for (const key of [
   };
 })();
 
+// The ES|QL editor suggests sources from every index, alias and data stream in Elasticsearch (verified
+// 9.5.2: GET <space>/internal/esql/autocomplete/sources/<scope> resolves `*`). Every run shares one
+// Elasticsearch, so typing `FROM lab` listed other runs' lab-run-<id> indices (a run being prepared, or one
+// that just finished) beside this one. Inside a run's Space (/s/lab-<id>), keep only the data that run owns,
+// named as the controller names it (RUN_DATA_NAME): lab-run-<id>, <prefix>.lab-run-<id> and the data
+// streams <type>-<dataset>-lab<id>. The editor then suggests this run's index alone, and flags another
+// run's index as unknown. Installed here, before Kibana's own code captures window.fetch.
+(function suggestOnlyThisRunsData() {
+  const space = /\/s\/lab-([0-9a-f]{12})(?:\/|$)/.exec(location.pathname);
+  const nativeFetch = window.fetch;
+  if (!space || typeof nativeFetch !== 'function') return;
+  const id = space[1];
+  const owned = new RegExp(`^(?:[a-z0-9_.-]+\\.)?lab-run-${id}$|^[a-z]+-[a-z0-9_.]+-lab${id}$`);
+  const sourceLists = /\/internal\/esql\/autocomplete\//;
+  // Sources come as `[{name, type, hidden}]`; time series and lookup indices as `{indices: [{name, ...}]}`.
+  const keepOwned = value => {
+    if (Array.isArray(value)) {
+      return value.filter(item => !(item && typeof item === 'object' && typeof item.name === 'string') || owned.test(item.name)).map(keepOwned);
+    }
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, keepOwned(item)]));
+    return value;
+  };
+  window.fetch = function fetch(input) {
+    let url = '';
+    try { url = typeof input === 'string' ? input : (input && input.url) || String(input); } catch (_error) { /* opaque input */ }
+    const pending = nativeFetch.apply(this, arguments);
+    if (!sourceLists.test(url)) return pending;
+    return pending.then(async response => {
+      if (!response.ok) return response;
+      let body;
+      try { body = await response.clone().json(); } catch (_error) { return response; }
+      const headers = new Headers(response.headers);
+      headers.delete('content-length');
+      headers.delete('content-encoding');
+      return new Response(JSON.stringify(keepOwned(body)), {status: response.status, statusText: response.statusText, headers});
+    });
+  };
+})();
+
 // Kibana surfaces a "Help us improve Elastic" feedback survey in the lower corner
 // on its own schedule. It exposes no reliable configuration or storage switch, so
 // hide its portal the moment it mounts — the same net effect as a learner clicking

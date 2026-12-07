@@ -61,8 +61,8 @@
       "demonstration": {
         "narration": "I'll open the records behind the chart, with the same filter and window, to see what the failing requests share.",
         "reasoning": "A spike is only a count. The records behind it show whether the failures share one route and one error.",
-        "evidence": "The highlighted fields show a failed ${truth.finding} request to ${truth.scope}, with the error ${param.incident.error_type}. It is in the same window and filter as the chart. ${truth.conclusion}",
-        "evidence_focus": {"kind": "document", "fields": ["service.name", "url.path", "error.type"], "open": true}
+        "evidence": "The highlighted fields show a ${truth.finding} request to ${truth.scope} whose event.outcome is failure, with the error ${param.incident.error_type}. It is in the same window and filter as the chart. ${truth.conclusion}",
+        "evidence_focus": {"kind": "document", "fields": ["service.name", "event.outcome", "url.path", "error.type"], "open": true}
       },
       "reference_action": {"command": "view_panel_underlying_data", "target": "kibana.panel_menu", "arguments": {"panel": "${var.panel}", "earned_filter": {"field": "${var.field}", "value": "${var.value}"}}},
       "hints": [

@@ -267,18 +267,21 @@ class KibanaAdapter {
   // Type into a Monaco editor (Discover's ES|QL editor) as a learner would. Monaco ignores synthetic key
   // events, but takes text inserted into its focused textarea (verified 9.5.2: document.execCommand
   // ('insertText') one character at a time, auto-closed brackets overtyped). Advance completes the rest at
-  // once. Returns whether the editor then holds exactly the query.
+  // once. The start of the query the editor already holds is kept, as a person edits a query (see
+  // keptQueryStart). Returns whether the editor then holds exactly the query.
   async typeIntoMonaco(editor, value, signal) {
     const area = editor.querySelector('textarea');
     if (!area) return false;
     const text = String(value);
     const shown = () => [...editor.querySelectorAll('.view-line')].map(line => line.textContent).join('\n').replace(/\u00a0/g, ' ');
+    const kept = KibanaAdapter.keptQueryStart(shown(), text);
     area.focus();
     document.execCommand('selectAll');
+    if (kept) document.execCommand('insertText', false, text.slice(0, kept));
     const typing = {skip: false};
     this.activeTyping = typing;
     try {
-      let index = 0;
+      let index = kept;
       for (; index < text.length; index += 1) {
         if (signal?.aborted) throw new DOMException('Demonstration stopped', 'AbortError');
         if (typing.skip) break;
@@ -291,6 +294,22 @@ class KibanaAdapter {
     }
     await this.wait(150, signal);
     return shown().replace(/\s+/g, ' ').trim() === text.replace(/\s+/g, ' ').trim();
+  }
+
+  // How much of the query `target` to keep from what the editor `shown` holds, so the coach types only the
+  // rest: all of it when the editor holds a start of the query (Discover writes `FROM lab-run-<id>` on the
+  // switch to ES|QL, and the pipeline goes on from there), else up to the last whole `| ` clause both share
+  // (a step that changes only the SORT retypes only the SORT). Monaco wraps long lines, so the editor's
+  // whitespace is read loosely, and a query with line breaks or runs of spaces is typed whole.
+  static keptQueryStart(shown, target) {
+    const current = String(shown || '').replace(/\s+/g, ' ').trim();
+    const text = String(target || '');
+    if (!current || /\s\s|[\n\t]/.test(text)) return 0;
+    let same = 0;
+    while (same < current.length && same < text.length && current[same] === text[same]) same += 1;
+    if (same === current.length) return same;
+    const clause = text.lastIndexOf('| ', same - 2);
+    return clause < 0 ? 0 : clause + 2;
   }
 
   advanceTyping() {

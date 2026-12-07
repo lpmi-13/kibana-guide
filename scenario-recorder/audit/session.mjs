@@ -6,7 +6,9 @@ import {INSTRUMENT, KNOWN_SILENT_FAILURES, READ_COACH, api, appOf, config, evalu
 // The modes the launcher offers (solo practice, the old Challenge, gave way to Kibana Quest).
 const LAUNCHER_MODES = ['demonstration', 'guided'];
 const ANSWER_COMMANDS = new Set(['request_answer', 'request_diagnosis', 'show_debrief', 'orient']);
-const INTERNAL_TEXT = [/\$\{[^}]*\}/, /\brun-[0-9a-f]{8,}/, /\blab-[0-9a-f]{8,}/, /\bsession-[0-9a-f]{8,}/, /\b(?:truth|param|var)\.[a-z_]+/];
+// A run id inside the run's index name (lab-run-<id>) is not internal: ES|QL steps name the index the
+// learner's query reads FROM, as Discover writes it.
+const INTERNAL_TEXT = [/\$\{[^}]*\}/, /\b(?<!lab-)run-[0-9a-f]{8,}/, /\blab-[0-9a-f]{8,}/, /\bsession-[0-9a-f]{8,}/, /\b(?:truth|param|var)\.[a-z_]+/];
 
 // The card may cover at most this share of what it must keep clear (a control in use, ringed evidence,
 // a flyout, a Kibana notice) for longer than COVER_GRACE_MS (a card still gliding into place, or moving
