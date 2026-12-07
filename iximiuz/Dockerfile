@@ -4,8 +4,8 @@ FROM ghcr.io/iximiuz/labs/rootfs:ubuntu-docker-${ROOTFS_RELEASE}
 USER root
 ENV HOME=/root
 
-COPY --chown=laborant:laborant ELK-guide /home/laborant/ELK-guide
-COPY images.tar /opt/elk-guide/images.tar
+COPY --chown=laborant:laborant kibana-guide /home/laborant/kibana-guide
+COPY images.tar /opt/kibana-guide/images.tar
 
 RUN <<'EOS'
 set -eu
@@ -14,9 +14,9 @@ for cmd in bash docker runuser sysctl; do
 done
 docker compose version >/dev/null
 id laborant | grep -qw docker
-runuser -u laborant -- test -r /opt/elk-guide/images.tar
-runuser -u laborant -- test -x /home/laborant/ELK-guide/iximiuz/start-lab.sh
-runuser -u laborant -- test -w /home/laborant/ELK-guide
+runuser -u laborant -- test -r /opt/kibana-guide/images.tar
+runuser -u laborant -- test -x /home/laborant/kibana-guide/iximiuz/start-lab.sh
+runuser -u laborant -- test -w /home/laborant/kibana-guide
 EOS
 
 USER laborant

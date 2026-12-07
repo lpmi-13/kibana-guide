@@ -1,6 +1,6 @@
-# Adaptive Kibana learning lab
+# Kibana Guide
 
-A self-contained Docker Compose curriculum, pinned to Elastic Stack 9.5.2, for production-style investigation and analysis in the Kibana UI. Its catalog contains 22 core scenarios across Discover/KQL, ES|QL, supplied dashboards, APM and traces, infrastructure metrics, and alert triage. Every scenario uses only free, open-source Basic-tier Kibana features — no Platinum, Enterprise, or subscription-gated surface is required. The original live `slow-payments` exercise remains available as a legacy pack.
+A self-contained Docker Compose guide to production-style investigation and analysis in the Kibana UI, using Elastic Stack 9.5.2. Its catalog contains 22 core scenarios across Discover/KQL, ES|QL, supplied dashboards, APM and traces, infrastructure metrics, and alert triage. Every scenario uses only free, open-source Basic-tier Kibana features — no Platinum, Enterprise, or subscription-gated surface is required. The original live `slow-payments` exercise remains available as a legacy pack.
 
 The interactive experience runs directly in the learner's Kibana tab. A local same-origin gateway injects the coach runtime and proxies its authenticated learning WebSocket, so Chrome, Vivaldi, Firefox, and other modern browsers need no extension or other installation. Playwright is limited to headless reference recordings and compatibility checks; it is not a streamed learner browser. See [PLAN.md](PLAN.md) for the larger scenario catalog and delivery roadmap.
 
@@ -86,7 +86,9 @@ To publish a new rootFS and create or update the remote playground:
 bash iximiuz/publish-rootfs-image.sh
 ```
 
-This reads the current `vN` tag from `iximiuz/versions.sh`, builds and pushes `v(N+1)` to `ghcr.io/lpmi-13/elk-guide-rootfs`, then updates the checked-in tag and manifest. If the remote playground update fails after the push, run `bash iximiuz/publish-rootfs-image.sh --sync-remote` to retry without rebuilding. An explicit tag can be passed as the first argument. The GHCR package must be public before iximiuz can pull its rootFS; after the first push, change the package visibility in GitHub Packages, then start the playground from its iximiuz page.
+This reads the current `vN` tag from `iximiuz/versions.sh`, builds and pushes `v(N+1)` to `ghcr.io/lpmi-13/kibana-guide-rootfs`, then updates the checked-in tag and manifest. If the remote playground update fails after the push, run `bash iximiuz/publish-rootfs-image.sh --sync-remote` to retry without rebuilding. An explicit tag can be passed as the first argument. The GHCR package must be public before iximiuz can pull its rootFS; after the first push, change the package visibility in GitHub Packages, then start the playground from its iximiuz page.
+
+The Kibana Guide rootFS starts at `v1`. Publishing a later revision with the script increments that tag and creates or updates the new playground under the Kibana Guide name.
 
 Open <http://localhost:8090>, select a scenario, choose an assistance mode, accept or change the suggested scenario key, and start the run. A preparation tab opens immediately and moves into the connected Kibana investigation only after the run reaches `READY`; if the tab cannot be opened, the launcher reveals a manual fallback link. No manual Kibana content creation is required.
 

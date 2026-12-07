@@ -1,7 +1,7 @@
 kind: playground
-name: elk-guide-83d77dbc
+name: kibana-guide-4b932cb4
 base: docker
-title: ELK Guide
+title: Kibana Guide
 description: Investigate realistic incidents in Kibana with a demonstration and guided practice.
 categories:
     - linux
@@ -20,7 +20,7 @@ playground:
             - name: laborant
               default: true
           drives:
-            - source: oci://ghcr.io/lpmi-13/elk-guide-rootfs:v19
+            - source: oci://ghcr.io/lpmi-13/kibana-guide-rootfs:v1
               mount: /
               size: 35GiB
           network:
@@ -46,7 +46,7 @@ playground:
             run: |
                 set -eu
                 sysctl -w vm.max_map_count=262144
-                runuser -u laborant -- /home/laborant/ELK-guide/iximiuz/start-lab.sh
+                runuser -u laborant -- /home/laborant/kibana-guide/iximiuz/start-lab.sh
     initConditions: {}
     accessControl:
         canList:

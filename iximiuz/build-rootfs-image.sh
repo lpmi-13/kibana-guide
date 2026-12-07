@@ -8,9 +8,9 @@ image_tag="${IMAGE_TAG:-${ROOTFS_IMAGE_TAG}}"
 rootfs_image="${ROOTFS_IMAGE_OVERRIDE:-${ROOTFS_IMAGE_REPO}:${image_tag}}"
 rootfs_release="${ROOTFS_RELEASE:-${IXIMIUZ_ROOTFS_RELEASE}}"
 
-build_context="$(mktemp -d "${TMPDIR:-/tmp}/elk-guide-rootfs.XXXXXX")"
+build_context="$(mktemp -d "${TMPDIR:-/tmp}/kibana-guide-rootfs.XXXXXX")"
 trap 'rm -rf "${build_context}"' EXIT
-mkdir -p "${build_context}/ELK-guide"
+mkdir -p "${build_context}/kibana-guide"
 
 # Copy the working-tree contents of tracked files, including local edits, without
 # writing to .git. Untracked .env, logs, recordings, and caches stay out.
@@ -21,16 +21,16 @@ tar -C "${repo_root}" --null -T <(
     fi
   done < <(git -C "${repo_root}" ls-files -z)
 ) -cf - \
-  | tar -C "${build_context}/ELK-guide" -xf -
+  | tar -C "${build_context}/kibana-guide" -xf -
 # Include the current iximiuz scripts without nesting a second copy of the directory.
-cp -a "${repo_root}/iximiuz/." "${build_context}/ELK-guide/iximiuz/"
+cp -a "${repo_root}/iximiuz/." "${build_context}/kibana-guide/iximiuz/"
 # Include the new setup entrypoint in working-tree snapshots before its first commit.
-cp "${repo_root}/kibana/setup.py" "${build_context}/ELK-guide/kibana/setup.py"
+cp "${repo_root}/kibana/setup.py" "${build_context}/kibana-guide/kibana/setup.py"
 cp "${repo_root}/iximiuz/Dockerfile" "${build_context}/Dockerfile"
 
 echo "Building the Compose images from the publication snapshot..."
-docker compose --project-directory "${build_context}/ELK-guide" -f "${build_context}/ELK-guide/docker-compose.yml" build
-mapfile -t images < <(docker compose --project-directory "${build_context}/ELK-guide" -f "${build_context}/ELK-guide/docker-compose.yml" config --images | sort -u)
+docker compose --project-directory "${build_context}/kibana-guide" -f "${build_context}/kibana-guide/docker-compose.yml" build
+mapfile -t images < <(docker compose --project-directory "${build_context}/kibana-guide" -f "${build_context}/kibana-guide/docker-compose.yml" config --images | sort -u)
 for image in "${images[@]}"; do
   if ! docker image inspect "${image}" >/dev/null 2>&1; then
     echo "Pulling ${image}..."
@@ -44,7 +44,7 @@ chmod 0644 "${build_context}/images.tar"
 
 echo "Building ${rootfs_image} on ubuntu-docker-${rootfs_release}..."
 docker build --build-arg ROOTFS_RELEASE="${rootfs_release}" \
-  --label "org.opencontainers.image.description=Adaptive Kibana learning lab for iximiuz Labs" \
+  --label "org.opencontainers.image.description=Kibana Guide for iximiuz Labs" \
   -t "${rootfs_image}" "${build_context}"
 
 if [[ "${PUSH_ROOTFS_IMAGE:-0}" == "1" ]]; then

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://elk-guide.local/schemas/scenario.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://kibana-guide.local/schemas/scenario.schema.json",
   "title": "Scenario pack declaration v2", "type": "object", "additionalProperties": false,
   "required": ["schema_version", "id", "version", "title", "type", "classification", "difficulty", "estimated_minutes", "brief", "skills", "required_capabilities", "provisioning", "starting_view", "truth", "answer_schema", "playbook", "rubric", "cleanup"],
   "properties": {

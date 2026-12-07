@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://elk-guide.local/schemas/rubric.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://kibana-guide.local/schemas/rubric.schema.json",
   "title": "Scenario rubric v2", "type": "object", "additionalProperties": false,
   "required": ["schema_version"],
   "oneOf": [{"required": ["extends"]}, {"required": ["id", "version", "scenario_type", "goals", "weights", "reference_action_cost"]}],

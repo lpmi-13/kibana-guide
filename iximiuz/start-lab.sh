@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Invoked by the playground init task after vm.max_map_count is set.
 set -euo pipefail
-cd /home/laborant/ELK-guide
+cd /home/laborant/kibana-guide
 
 while IFS= read -r image; do
   if ! docker image inspect "${image}" >/dev/null 2>&1; then
-    echo "Loading the prebuilt ELK stack images..."
-    docker load -i /opt/elk-guide/images.tar
+    echo "Loading the prebuilt lab images..."
+    docker load -i /opt/kibana-guide/images.tar
     break
   fi
 done < <(docker compose config --images)

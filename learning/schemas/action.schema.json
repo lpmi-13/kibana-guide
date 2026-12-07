@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://elk-guide.local/schemas/action.schema.json",
+  "$id": "https://kibana-guide.local/schemas/action.schema.json",
   "title": "Normalized Kibana observation v2",
   "type": "object",
   "additionalProperties": true,

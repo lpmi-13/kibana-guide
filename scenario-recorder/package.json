@@ -1,5 +1,5 @@
 {
-  "name": "elk-guide-scenario-recorder",
+  "name": "kibana-guide-scenario-recorder",
   "version": "0.1.0",
   "private": true,
   "type": "module",

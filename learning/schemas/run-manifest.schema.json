@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://elk-guide.local/schemas/run-manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://kibana-guide.local/schemas/run-manifest.schema.json",
   "title": "Materialized scenario run v2", "type": "object", "additionalProperties": false,
   "required": ["schema_version", "run_id", "space_id", "template_id", "template_version", "template_hash", "seed", "generator_version", "created_at", "scenario", "expected", "playbook", "rubric"],
   "properties": {

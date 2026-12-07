@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://elk-guide.local/schemas/playbook.schema.json",
+  "$id": "https://kibana-guide.local/schemas/playbook.schema.json",
   "title": "Goal graph playbook v2",
   "type": "object",
   "additionalProperties": false,

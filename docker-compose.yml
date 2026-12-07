@@ -1,4 +1,4 @@
-name: elk-microservices-demo
+name: kibana-guide
 
 x-service: &microservice
   build: ./microservice
@@ -106,7 +106,7 @@ services:
     networks: [observability]
 
   kibana-setup:
-    image: elk-guide-scenario-controller:local
+    image: kibana-guide-scenario-controller:local
     pull_policy: never
     command: ["python", "/app/kibana/setup.py"]
     environment:
@@ -168,7 +168,7 @@ services:
       PORT: "8084"
 
   scenario-controller:
-    image: elk-guide-scenario-controller:local
+    image: kibana-guide-scenario-controller:local
     build:
       context: .
       dockerfile: scenario-controller/Dockerfile
