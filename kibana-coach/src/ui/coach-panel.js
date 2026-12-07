@@ -38,6 +38,8 @@ class IncidentCoachPanel {
     this.cursor = new IncidentCursor(this.root);
     this.spotlight = new IncidentSpotlight(this.root);
     this.debrief = new IncidentDebrief(this.root);
+    // The debrief is the only coach UI while it is open: the card behind it would just repeat its choices.
+    this.debrief.onModalChange = open => this.panel.classList.toggle('behind-dialog', open);
     this.briefing = new IncidentBriefing(this.root);
     this.currentBriefing = null;
     this.paused = false;
@@ -1793,6 +1795,7 @@ class IncidentCoachPanel {
     .countdown.working span { width:34%!important;animation:cd-sweep 1.25s cubic-bezier(.55,0,.45,1) infinite; } @keyframes cd-sweep { 0%{transform:translateX(-115%)} 100%{transform:translateX(310%)} }
     @media (prefers-reduced-motion: reduce) { .countdown.working span { transform:none!important;width:100%!important;opacity:.55; } .countdown span { width:100%!important; } }
     button { border:1px solid #8293a3;border-radius:5px;background:#f5f7f9;padding:6px 9px;cursor:pointer; } button:hover,button:focus-visible { outline:2px solid #006bb4;outline-offset:1px; }
+    .panel.behind-dialog { visibility:hidden; }
     .panel.collapsed { width:auto;padding:10px 12px 10px 16px; } .panel.collapsed > :not(header) { display:none!important; }
     #fold { display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#536170; } #fold:hover { color:#17212b;background:#eef3f7; } #fold svg { width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round; }
     #stop { color:#a32b1c;border-color:#d77d72; } #advance { margin-left:auto;min-width:7.5em; } #advance.primary { background:#006bb4;border-color:#006bb4;color:#fff;font-weight:600;padding:6px 14px; } #advance:disabled { opacity:.7;cursor:wait; } .actions { display:flex; gap:7px; margin-top:12px; } .actions:not(:has(> :not([hidden]))) { display:none; }

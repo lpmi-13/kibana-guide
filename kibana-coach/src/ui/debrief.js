@@ -7,6 +7,9 @@ class IncidentDebrief {
     // Set with it: the learner chose Keep exploring (the panel folds away).
     /** @type {(() => void) | null} */
     this.onKeepExploring = null;
+    // Set by the panel: a debrief opened (true) or the last open one closed (false).
+    /** @type {((open: boolean) => void) | null} */
+    this.onModalChange = null;
     if (root.querySelector && !root.querySelector('style[data-incident-debrief]')) {
       const style = document.createElement('style');
       style.dataset.incidentDebrief = '';
@@ -57,9 +60,19 @@ class IncidentDebrief {
       ${this.footer('debrief-footer', {focus: 'return', keep: 'Stay on this page', leave: 'Return to main menu'})}`;
     dialog.querySelector('p').textContent = `A finished investigation stays open for exploring for a limited time. This one closed at ${endedAt}, and its data has been removed. Return to the main menu to choose another scenario or mode.`;
     this.wireFooter(dialog, {exploring: false});
+    this.open(dialog);
+  }
+
+  // Every debrief opens here. While one is open the coach's card is out of sight (onModalChange), so
+  // the dialog is the only coach UI on screen; it comes back, where it was, once the last one closes.
+  open(dialog) {
     this.root.append(dialog);
-    dialog.addEventListener('close', () => dialog.remove());
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      this.onModalChange?.(Boolean(this.root.querySelector('dialog.incident-debrief[open]')));
+    });
     dialog.showModal();
+    this.onModalChange?.(true);
   }
 
   wireFooter(dialog, {exploring = true} = {}) {
@@ -144,9 +157,7 @@ class IncidentDebrief {
       if (questUrl) quest.querySelector('a').href = questUrl;
       quest.hidden = !questUrl;
       this.wireFooter(dialog);
-      this.root.append(dialog);
-      dialog.addEventListener('close', () => dialog.remove());
-      dialog.showModal();
+      this.open(dialog);
       return;
     }
     const components = Object.entries(feedback.components || {}).filter(([name]) => IncidentDebrief.componentLabels[name])
@@ -194,9 +205,7 @@ class IncidentDebrief {
     }
     detours.hidden = !detourSteps.length;
     this.wireFooter(dialog);
-    this.root.append(dialog);
-    dialog.addEventListener('close', () => dialog.remove());
-    dialog.showModal();
+    this.open(dialog);
   }
 
   showDemonstration(summary) {
@@ -234,9 +243,7 @@ class IncidentDebrief {
     }
     checks.hidden = !checks.children.length;
     this.wireFooter(dialog);
-    this.root.append(dialog);
-    dialog.addEventListener('close', () => dialog.remove());
-    dialog.showModal();
+    this.open(dialog);
   }
 }
 

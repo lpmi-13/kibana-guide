@@ -220,3 +220,48 @@ test('a long demonstration debrief joins neighboring observations into concise l
     'Excluded healthy traffic; confirmed the server error.',
   ]);
 });
+
+test('the coach card is out of sight while any debrief is open, and back once the last one closes', () => {
+  const Debrief = loadClass('../src/ui/debrief.js', 'IncidentDebrief');
+  const dialogs = [];
+  const root = {
+    append(child) { dialogs.push(child); },
+    querySelector(selector) {
+      if (selector !== 'dialog.incident-debrief[open]') return {};
+      return dialogs.find(dialog => dialog.open && !dialog.removed) || null;
+    },
+  };
+  const makeDialog = () => {
+    const dialog = fakeElement();
+    const listeners = {};
+    Object.assign(dialog, {
+      open: false,
+      removed: false,
+      addEventListener(type, listener) { (listeners[type] ||= []).push(listener); },
+      showModal() { dialog.open = true; },
+      close() { dialog.open = false; (listeners.close || []).forEach(listener => listener()); },
+      remove() { dialog.removed = true; },
+    });
+    return dialog;
+  };
+  const originalDocument = globalThis.document;
+  globalThis.document = {createElement: makeDialog};
+  const changes = [];
+  try {
+    const debrief = new Debrief(root);
+    debrief.onModalChange = open => changes.push(open);
+    debrief.showDemonstration({title: 'Finding the incident window complete', answer: {conclusion: 'Errors spiked.'}, checks: ['We looked.']});
+    debrief.showTimeUp('16:45');
+    assert.deepEqual(changes, [true, true]);
+    dialogs[0].close();
+    assert.deepEqual(changes, [true, true, true], 'the time-up notice is still open');
+    dialogs[1].close();
+    assert.deepEqual(changes, [true, true, true, false]);
+  } finally {
+    globalThis.document = originalDocument;
+  }
+  const Panel = loadClass('../src/ui/coach-panel.js', 'IncidentCoachPanel');
+  assert.match(Panel.styles, /\.panel\.behind-dialog \{ visibility:hidden; \}/);
+  const panelSource = fs.readFileSync(new URL('../src/ui/coach-panel.js', import.meta.url), 'utf8');
+  assert.match(panelSource, /this\.debrief\.onModalChange = open => this\.panel\.classList\.toggle\('behind-dialog', open\)/);
+});

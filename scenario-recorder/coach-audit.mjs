@@ -161,6 +161,8 @@ async function checkCompletion(tab, state) {
   const {record} = tab;
   const {mode, runId, sessionId} = tab.run;
   await record.screenshot(tab.page, 'debrief');
+  // The debrief is the only coach UI on screen: the card isn't left showing through its backdrop.
+  if (state.panelVisible) record.fail('card_behind_debrief', 'the coach card is still visible behind the debrief');
   let final = '';
   for (let attempt = 0; attempt < 20 && final !== 'COMPLETED'; attempt += 1) {
     final = await runState(runId);
@@ -207,6 +209,7 @@ async function checkCompletion(tab, state) {
   await tab.click('#review-feedback', 'Review feedback');
   const reopened = await tab.waitFor(current => current.debrief, {timeout: 15000, label: 'the debrief to reopen'}).catch(() => null);
   if (!reopened) record.fail('debrief_not_reopenable', 'Review feedback did not open the debrief again');
+  else if (reopened.panelVisible) record.fail('card_behind_debrief', 'the coach card is visible behind the reopened debrief');
   else if (expected.finding && missingTokens(expected.finding, reopened.debrief.text).length) record.fail('debrief_not_reopenable', 'the reopened debrief lost the finding');
   return null;
 }

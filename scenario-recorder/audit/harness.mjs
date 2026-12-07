@@ -196,7 +196,8 @@ export const READ_COACH = () => {
   const countdown = query('#countdown');
   return {
     present: true, page,
-    panelVisible: Boolean(panel && !panel.hidden && !host.hidden),
+    // The card is out of sight (visibility) while a debrief is open, so it counts as hidden then.
+    panelVisible: Boolean(panel && !host.hidden && shown(panel)),
     panel: panel && !panel.hidden ? box(panel) : null,
     objective: query('#objective')?.textContent || '',
     modeLine: query('#mode')?.textContent || '',
