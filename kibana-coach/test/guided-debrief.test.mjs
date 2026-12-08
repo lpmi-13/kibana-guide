@@ -62,6 +62,7 @@ test('guided debrief colours its score ring and tier by how much help was used',
   assert.equal(strong.properties['--score-num'], '90');
   assert.match(strong.innerHTML, /class="gd-ring"/);
   assert.match(strong.innerHTML, /Solved independently/);
+  assert.match(renderGuided({total: 80, summary: '', assistance}).dialog.className, /tier-steady/);
   assert.match(renderGuided({total: 50, summary: '', assistance}).dialog.className, /tier-steady/);
   assert.match(renderGuided({total: 0, summary: '', assistance}).dialog.className, /tier-guided/);
 });
@@ -105,7 +106,7 @@ test('a guided debrief ends with the Kibana Quest link once the quest is publish
   const linked = renderGuided({total: 80, summary: '', assistance, quest_url: 'https://kibana-quest.example/'}).dialog;
   assert.equal(linked.parts['.gd-quest'].hidden, false);
   assert.equal(linked.parts['.gd-quest'].parts.a.href, 'https://kibana-quest.example/');
-  assert.match(linked.innerHTML, /class="gd-quest" hidden>.*Next: work on your own.*target="_blank" rel="noopener"/s);
+  assert.match(linked.innerHTML, /class="gd-quest" hidden>.*Next: practice, then work on your own.*target="_blank" rel="noopener"/s);
   // After the step list and the stats, so it is the last thing in the debrief before its buttons.
   assert.ok(linked.innerHTML.indexOf('gd-quest') > linked.innerHTML.indexOf('gd-stats'));
   assert.ok(linked.innerHTML.indexOf('gd-quest') < linked.innerHTML.indexOf('gd-footer'));
@@ -114,6 +115,19 @@ test('a guided debrief ends with the Kibana Quest link once the quest is publish
     assert.equal(dialog.parts['.gd-quest'].hidden, true, String(quest_url));
     assert.equal(dialog.parts['.gd-quest'].parts.a?.href, undefined);
   }
+});
+
+test('guided debrief recommends more practice through 80%, then presents Quest as the next step', () => {
+  for (const total of [0, 79, 80]) {
+    const dialog = renderGuided({total, summary: '', assistance, quest_url: 'https://kibana-quest.example/'}).dialog;
+    assert.match(dialog.innerHTML, /More guided practice may help before you move on to Kibana Quest/);
+    assert.match(dialog.innerHTML, /Try this scenario again or choose another, and focus on the steps where you needed help/);
+    assert.equal(dialog.parts['.gd-quest'].hidden, false);
+  }
+  const ready = renderGuided({total: 81, summary: '', assistance, quest_url: 'https://kibana-quest.example/'}).dialog;
+  assert.match(ready.innerHTML, /Next: work on your own/);
+  assert.match(ready.innerHTML, /You are ready to try Kibana Quest/);
+  assert.doesNotMatch(ready.innerHTML, /More guided practice may help/);
 });
 
 test('a challenge debrief lists its detours, one line each, with any explanation', () => {

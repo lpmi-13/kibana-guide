@@ -20,7 +20,7 @@ class IncidentDebrief {
 
   // How the score reads at a glance; the colours follow the score bar's red → amber → green ramp.
   static tier(score) {
-    if (score >= 80) return {id: 'strong', label: 'Solved independently'};
+    if (score > 80) return {id: 'strong', label: 'Solved independently'};
     if (score >= 40) return {id: 'steady', label: 'Solved with some help'};
     return {id: 'guided', label: 'Mostly guided'};
   }
@@ -34,6 +34,7 @@ class IncidentDebrief {
   };
 
   static questText = 'Kibana Quest gives you a live incident in a separate lab. You find the cause in Kibana, then have 30 minutes to fix it.';
+  static practiceText = 'More guided practice may help before you move on to Kibana Quest. Try this scenario again or choose another, and focus on the steps where you needed help.';
 
   static componentLabels = {
     task_correctness: 'Answer', evidence_quality: 'Evidence', goal_coverage: 'Investigation covered',
@@ -126,7 +127,8 @@ class IncidentDebrief {
             <li class="gd-stat stat-shown"><span>Show me used</span><strong>${help.demonstrated_steps} times across ${help.shown_steps} of ${steps} steps</strong></li>
           </ul>
           <section class="gd-quest" hidden>
-            <h3>Next: work on your own</h3>
+            <h3>${score <= 80 ? 'Next: practice, then work on your own' : 'Next: work on your own'}</h3>
+            <p>${score <= 80 ? IncidentDebrief.practiceText : 'You are ready to try Kibana Quest.'}</p>
             <p>${IncidentDebrief.questText}</p>
             <a class="gd-quest-link" target="_blank" rel="noopener">Open Kibana Quest</a>
           </section>
