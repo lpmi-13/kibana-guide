@@ -76,6 +76,8 @@ cp .env.example .env
 
 The script builds and starts the stack in the background, waits for it to be ready, removes the Kibana Spaces and data left by earlier lab runs, then prints `Lab ready. Open http://localhost:8090/ in your browser.` If you prefer attached logs, `docker compose up --build` prints the same URL when the browser service starts.
 
+Running the script again is safe: it reuses what is already up. Another copy of the lab can't run at the same time, because both need the same ports. If one is still running (started from another checkout, or under the project's earlier name, `elk-microservices-demo`), the script stops that copy's containers first. It keeps them, so `docker start` can bring them back. If a port belongs to a container that isn't part of the lab, the script stops before starting anything and names that container.
+
 ### iximiuz Labs playground
 
 The [playground manifest](iximiuz/manifest.yaml) runs the same Compose stack on a Docker playground with 4 CPUs, 10 GiB RAM, and a 35 GiB root drive. The rootFS bundles this repository and prebuilt images, so startup does not download the Elastic images. The launcher and Kibana share the playground's HTTPS origin. The **Lab launcher** opens in the playground pane, and Start opens the investigation in a new browser tab.
@@ -116,7 +118,7 @@ SCENARIO_SEED=20260822
 SCENARIO_AUTO_START=true
 ```
 
-The launcher suggests a fresh three-word key, but accepts any string from 10 to 40 characters. Reuse an exact key to replay the same scenario parameters, or choose **New key** for a fresh variation. The HTTP entry point accepts either `scenario_key` or a numeric `seed`:
+The launcher suggests a fresh three-word key, but accepts any string from 10 to 40 characters. Reuse an exact key to replay the same scenario parameters, or press the refresh button (↻) beside the key for a fresh variation. The HTTP entry point accepts either `scenario_key` or a numeric `seed`:
 
 ```sh
 curl -sS http://localhost:8091/api/runs \

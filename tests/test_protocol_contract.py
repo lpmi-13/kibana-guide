@@ -457,6 +457,20 @@ class OrphanReclaimTests(unittest.TestCase):
         self.assertIn("docker compose exec -T scenario-controller", script)
         self.assertIn("RECLAIM_ORPHANED_RUNS", script)
 
+    def test_build_all_frees_the_lab_ports_from_another_copy_before_starting_the_stack(self):
+        script = (ROOT / "build-all.sh").read_text(encoding="utf-8")
+        body = script[script.index("free_lab_ports() {"):script.index("\n}\n", script.index("free_lab_ports() {"))]
+        self.assertLess(script.index("\nfree_lab_ports\n"), script.index("docker compose up"))
+        # A copy is told apart by services every version of the lab has had; anything else is only named.
+        compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        for service in ("browser-telemetry", "log-seeder"):
+            self.assertIn(service, body)
+            self.assertIn(f"\n  {service}:\n", compose)
+        self.assertIn('--filter "publish=$port"', body)
+        self.assertIn("docker stop", body)
+        self.assertNotIn("docker rm", body)
+        self.assertLess(body.index("exit 1"), body.index("docker stop"))
+
 
 class RunLifecycleTests(unittest.TestCase):
     """A run stopped while it is being prepared ends with nothing of it left, and is never reported FAILED."""

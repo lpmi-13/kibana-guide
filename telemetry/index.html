@@ -8,16 +8,18 @@
   <link rel="alternate icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <style>
+    /* How far each end of the phone area filter fades (see the max-width query): registered, so a fade
+       eases in and out as the row reaches an end instead of jumping. */
+    @property --fade-start { syntax: '<length>'; inherits: false; initial-value: 0px; }
+    @property --fade-end { syntax: '<length>'; inherits: false; initial-value: 0px; }
     :root { color-scheme: dark; font: 17px/1.5 system-ui, sans-serif; background: #0d1721; color: #eef5fb; }
-    /* The page is one screen tall at every size: the header and the scenario section share the viewport,
-       and only the list of scenario cards scrolls (inside its own box). Very short screens fall back to a
-       page that scrolls (see the max-height query at the end). */
+    /* The page is one screen tall at every size, and only the list of scenario cards scrolls (inside its
+       own box). Very short screens fall back to a page that scrolls (see the max-height query at the end). */
     html, body { height: 100%; }
     body { box-sizing: border-box; display: flex; flex-direction: column; height: 100vh; height: 100dvh; max-width: 1640px; margin: 0 auto; padding: clamp(14px, 3vh, 32px) clamp(14px, 3vw, 32px); overflow: hidden; }
-    header { flex: none; margin-bottom: clamp(10px, 2.2vh, 22px); } header h1 { font-size: clamp(20px, 2.4vh + 6px, 26px); line-height: 1.2; margin: 0; }
     main { flex: 1 1 auto; min-height: 0; display: flex; }
     main > section { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; background:#142331;border:1px solid #2e4559;border-radius:12px;padding:clamp(14px, 2.4vh, 24px) clamp(14px, 2vw, 26px);box-shadow:0 14px 40px #0003; }
-    h2 { margin-top:0;font-size:clamp(19px, 1.6vh + 8px, 22px); } p { line-height:1.55;color:#c6d4df; } label { display:block;font-weight:650;margin-top:14px; }
+    p { line-height:1.55;color:#c6d4df; } label { display:block;font-weight:650;margin-top:14px; }
     input,select { width:100%;box-sizing:border-box;margin-top:5px;padding:9px;border:1px solid #668096;border-radius:5px;background:#0c1822;color:#fff;font:inherit; }
     .select-control { display:block;position:relative;margin-top:5px; }
     .select-control select { appearance:none;-webkit-appearance:none;margin-top:0;padding-right:42px; }
@@ -33,16 +35,23 @@
     button,a.button { display:inline-block;margin-top:18px;padding:10px 14px;border:0;border-radius:6px;background:#1b78b5;color:white;font:inherit;font-size:16px;font-weight:700;text-decoration:none;cursor:pointer; }
     button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { outline:3px solid #ffb000;outline-offset:2px; }
     button[disabled] { opacity:.55;cursor:not-allowed; } .muted { font-size:15px;color:#9fb2c1; }
-    .field-row { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end; }
-    .field-row button { margin-top:5px;padding:9px 12px;border:1px solid #668096;background:#203447;white-space:nowrap; }
+    .field-row { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch;margin-top:5px; }
+    .field-row input { margin-top:0; }
+    /* New key: an icon button the height of the key field, so the key keeps the row's width. */
+    .field-row .icon-button { display:grid;place-items:center;width:46px;margin:0;padding:0;border:1px solid #668096;background:#203447;color:#eef5fb; }
+    .icon-button:hover:not([disabled]) { background:#2a4259; }
+    .icon-button svg { width:20px;height:20px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .icon-button.turning svg { animation: turn .45s ease-out; }
+      @keyframes turn { to { transform: rotate(360deg); } }
+    }
     .field-help { margin:6px 0 0;font-size:15px;color:#9fb2c1; }
     #launch-status { margin:14px 0 0;color:#c6d4df; }
     #launch-status[hidden] { display:none; }
     #launch-status a { color:#78c7ff; }
-    .section-heading { flex:none;display:flex;align-items:center;justify-content:space-between;gap:18px; }
-    .section-heading h2 { margin-bottom:0; }
     .visually-hidden { position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0; }
-    .intro { flex: none; margin: 8px 0 0; max-width: 72ch; }
+    /* The one line above the list says what to do; it is the page's heading. */
+    .intro { flex: none; margin: 0; max-width: 72ch; font-size: 18px; font-weight: 650; line-height: 1.35; color: #eef5fb; }
     /* The form takes the height the heading leaves; the catalog takes what the form's controls leave and
        scrolls on its own, so the controls (and Start) are always on screen. Its height comes from the
        layout, not its content, so the form never jumps while the catalog loads. */
@@ -51,10 +60,16 @@
        Kibana each scenario uses, and only the cards scroll. Each group's heading stays at the top of the
        list while its cards are in view. */
     .catalog-column { display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0; }
-    .area-filter { flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px; }
-    .area-filter[hidden] { display:none; }
+    .area-filter-frame { position:relative;flex:none; }
+    .area-filter-frame[hidden] { display:none; }
+    .area-filter { display:flex;flex-wrap:wrap;align-items:center;gap:8px; }
+    /* The arrows at the ends of the row that scrolls sideways, on phones only. */
+    .filter-arrow { display:none; }
     .area-filter-label { margin-right:2px;color:#c6d4df;font-size:15px;font-weight:650; }
-    .area-chip { display:inline-flex;align-items:baseline;gap:7px;margin:0;padding:6px 12px;border:1px solid #3d566b;border-radius:6px;background:#10202e;color:#c6d4df;font-size:15px;font-weight:650;line-height:1.3;cursor:pointer; }
+    /* Positioned, like .scenario-card, so the hidden radio inside stays inside the chip. Otherwise it is
+       placed against the page, and on phones (where the chips scroll sideways) it makes the page wider
+       than the screen. */
+    .area-chip { position:relative;display:inline-flex;align-items:baseline;gap:7px;margin:0;padding:6px 12px;border:1px solid #3d566b;border-radius:6px;background:#10202e;color:#c6d4df;font-size:15px;font-weight:650;line-height:1.3;cursor:pointer; }
     .area-chip .area-count { color:#76cdb0;font-size:14px;font-weight:400; }
     .area-chip:hover,.area-chip:has(input:checked) { border-color:#43d7a0;box-shadow:inset 0 0 0 1px #43d7a0;color:#eef5fb; }
     .area-chip:has(input:focus-visible) { outline:3px solid #ffb000;outline-offset:2px; }
@@ -81,8 +96,8 @@
     .quest-card[hidden] { display:none; }
     .quest-card:hover { border-color:#78c7ff; }
     .quest-card strong { font-size:17px;line-height:1.3; }
-    .quest-card span { color:#c6d4df;font-size:15px;line-height:1.45; }
-    .quest-card .quest-open { color:#78c7ff;font-weight:700; }
+    .quest-card > span { color:#c6d4df;font-size:15px;line-height:1.45; }
+    .quest-card .quest-arrow { color:#78c7ff; }
     /* Under the cards: the mode and key side by side, then Start across the full width. */
     .launch-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); column-gap: 18px; align-items: start; }
     .launch-controls > * { min-width: 0; }
@@ -100,23 +115,65 @@
       .launch-controls #start { margin-top: 18px; }
       .launch-controls .muted { margin-top: 16px; }
     }
+    /* Phones: the scenario list is the page. No frame around it, one line above it, the area filter
+       in a single row that scrolls sideways, and the controls in a compact dock below, each label beside
+       its control. */
     @media (max-width: 760px) {
-      .intro { font-size: 15px; line-height: 1.45; }
-      .launch-layout { grid-template-rows: minmax(240px, 1fr) auto; }
+      body { padding: 12px 14px; }
+      main > section { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+      .intro { font-size: 16px; }
+      .launch-layout { grid-template-rows: minmax(200px, 1fr) auto; gap: 10px; margin-top: 8px; }
       .catalog-column { gap: 8px; }
-      .area-filter { gap: 6px; }
+      /* The area filter runs edge to edge in one row that scrolls sideways. An end with more chips past
+         it fades out under an arrow (a tap moves the row along); an end with nothing more stays sharp.
+         The frame's data-more-start and data-more-end say which ends have more. The scroll padding is
+         the width of a fade, and a chosen chip is scrolled clear of it. */
+      .area-filter-frame { margin: 0 -14px; }
+      .area-filter { flex-wrap: nowrap; gap: 6px; padding: 4px 14px; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 64px;
+        transition: --fade-start .2s ease, --fade-end .2s ease;
+        -webkit-mask-image: linear-gradient(to right, transparent calc(var(--fade-start) * .35), #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent calc(100% - var(--fade-end) * .35));
+        mask-image: linear-gradient(to right, transparent calc(var(--fade-start) * .35), #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent calc(100% - var(--fade-end) * .35)); }
+      .area-filter-frame[data-more-start] .area-filter { --fade-start: 64px; }
+      .area-filter-frame[data-more-end] .area-filter { --fade-end: 64px; }
+      .area-filter::-webkit-scrollbar { display: none; }
+      .filter-arrow { position: absolute; top: 50%; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid #3d566b; border-radius: 50%; background: #10202ee6; color: #c6d4df; box-shadow: 0 2px 8px #0009; opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity .2s ease; }
+      .filter-arrow svg { width: 14px; height: 14px; }
+      .filter-arrow.start { left: 8px; }
+      .filter-arrow.end { right: 8px; }
+      .area-filter-frame[data-more-start] .filter-arrow.start, .area-filter-frame[data-more-end] .filter-arrow.end { opacity: 1; pointer-events: auto; }
+      .filter-arrow:hover { border-color: #78c7ff; color: #eef5fb; }
+      /* The first time the row has more to the right, that arrow nudges toward it twice. */
+      @media (prefers-reduced-motion: no-preference) {
+        .area-filter-frame.nudge .filter-arrow.end { animation: nudge .9s ease-in-out .5s 2; }
+        @keyframes nudge { 50% { transform: translate(4px, -50%); } }
+      }
+      .area-chip { flex: none; }
+      .group-heading { padding: 0 0 5px; background: #0d1721; font-size: 16px; }
+      .group-heading .group-count { font-size: 14px; }
+      .group-cards { gap: 10px; }
       .launch-controls .muted { display: none; }
-      .field-help { font-size: 13px; }
-      .launch-controls { grid-template-columns: minmax(0, 1fr); }
-      .launch-controls .control-group + .control-group { margin-top: 10px; }
+      .field-help { display: none; }
+      /* The mode and key are always shown: two short rows cost little room, and every choice is in view. */
+      .launch-controls { grid-template-columns: minmax(0, 1fr); padding-top: 10px; border-top: 1px solid #2e4559; }
+      .launch-controls .control-group { display: grid; grid-template-columns: 2.9em minmax(0, 1fr); align-items: center; column-gap: 10px; }
+      .launch-controls .control-group > label { margin: 0; }
+      .launch-controls .select-control, .launch-controls .field-row { margin-top: 0; }
+      .launch-controls input, .launch-controls button.select-trigger { padding-top: 7px; padding-bottom: 7px; font-size: 16px; }
+      .field-row .icon-button { width: 42px; }
+      .launch-controls .control-group + .control-group { margin-top: 8px; }
+      .launch-controls #start { margin-top: 10px; padding-top: 9px; padding-bottom: 9px; }
+      /* The dock sits at the foot of the screen, so the mode list opens upward, over the cards. */
+      .select-options { top: auto; bottom: calc(100% + 3px); }
+      /* Kibana Quest drops its card to a ruled note under Start. */
+      .quest-card { display: block; margin-top: 10px; padding: 1px 0 1px 10px; border: 0; border-left: 3px solid #78c7ff; border-radius: 0; background: none; font-size: 14px; line-height: 1.4; }
+      .quest-card strong { font-size: 15px; margin-right: .35em; }
+      .quest-card > span { font-size: 14px; }
       .scenario-card { padding: 12px 14px; }
       .scenario-card strong { min-height: 0; font-size: 17px; }
       .scenario-card .brief { font-size: 15px; }
       .scenario-card .meta { font-size: 14px; }
-      .field-row { grid-template-columns: minmax(0, 1fr) auto; }
       .area-filter-label { display: none; }
       .area-chip { padding: 4px 9px; font-size: 14px; }
-      .group-heading { font-size: 17px; padding-bottom: 6px; }
       .group-heading .group-about { display: none; }
     }
     /* Tight heights: drop the secondary lines first, so the cards keep their room. */
@@ -125,7 +182,6 @@
       .field-help { font-size: 13px; }
     }
     @media (max-height: 640px) {
-      .intro { display: none; }
       .field-help { display: none; }
       .group-heading .group-about { display: none; }
     }
@@ -138,44 +194,42 @@
   </style>
 </head>
 <body>
-  <header>
-    <h1>Adaptive Kibana incident lab</h1>
-  </header>
   <main>
     <section>
-      <div class="section-heading">
-        <h2>Choose a Kibana scenario</h2>
-      </div>
-      <p class="intro">Pick a production problem and investigate it in Kibana. Watch a demonstration, then try it yourself with guided practice. You only read data here, so nothing you do can change it.</p>
+      <h1 class="intro">Pick an incident to investigate.</h1>
       <form id="start-form" class="launch-layout">
         <div class="catalog-column">
-          <div id="area-filter" class="area-filter" role="radiogroup" aria-labelledby="area-filter-label" hidden>
-            <span id="area-filter-label" class="area-filter-label">Show</span>
+          <div id="area-filter-frame" class="area-filter-frame" hidden>
+            <div id="area-filter" class="area-filter" role="radiogroup" aria-labelledby="area-filter-label">
+              <span id="area-filter-label" class="area-filter-label">Show</span>
+            </div>
+            <!-- For pointers only: the radio group's arrow keys already move along the row. -->
+            <button class="filter-arrow start" type="button" data-step="-1" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+            <button class="filter-arrow end" type="button" data-step="1" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
           </div>
           <div id="scenario-catalog" class="scenario-catalog" role="group" aria-label="Available scenarios"><p class="catalog-msg" role="status">Loading scenarios…</p></div>
         </div>
         <div class="launch-controls">
           <div class="control-group">
-            <label id="mode-label" for="mode">Assistance mode</label>
+            <label id="mode-label" for="mode">Mode</label>
             <span class="select-control">
               <select id="mode"><option value="demonstration" selected>Demonstration</option><option value="guided">Guided practice</option></select>
             </span>
           </div>
           <div class="control-group">
-            <label for="scenario-key">Scenario key</label>
+            <label for="scenario-key">Key</label>
             <div class="field-row">
               <input id="scenario-key" type="text" value="quiet-river-signal" minlength="10" maxlength="40" title="Use 10 to 40 characters." autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="scenario-key-help" required>
-              <button id="new-key" type="button">New key</button>
+              <button id="new-key" class="icon-button" type="button" aria-label="New key" title="New key"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5V8h-4.5"/></svg></button>
             </div>
-            <p class="field-help" id="scenario-key-help">Each start gets a new key, so you get a fresh incident. Type a key you used before to get its incident again.</p>
+            <p class="field-help" id="scenario-key-help">Every start gets a new incident. To replay one, enter its key.</p>
           </div>
           <button id="start" type="submit" disabled>Start selected scenario</button>
           <p id="launch-status" role="status" aria-live="polite" hidden></p>
           <p class="muted">Some scenarios need Kibana features that this installation may not have. Those scenarios are turned off, and the reason is shown.</p>
           <a id="quest-card" class="quest-card" target="_blank" rel="noopener" hidden>
-            <strong>Kibana Quest</strong>
-            <span>When you are ready to work on your own, Kibana Quest gives you a live incident in a separate lab. Find the cause in Kibana, then fix it within 30 minutes.</span>
-            <span class="quest-open">Open Kibana Quest ↗</span>
+            <strong>Kibana Quest <span class="quest-arrow" aria-hidden="true">↗</span></strong>
+            <span>Find and fix a live incident on your own, within 30 minutes.</span>
           </a>
         </div>
       </form>
@@ -251,7 +305,36 @@
       return [...areas.values()];
     }
     const areaFilter = document.querySelector('#area-filter');
+    const areaFilterFrame = document.querySelector('#area-filter-frame');
     let shownArea = 'all';
+
+    // Phones: the filter is one row that scrolls sideways. Mark the ends that have more chips past them, for
+    // the fade and arrow there (see the max-width query); elsewhere the row wraps and neither end has more.
+    function updateFilterEdges() {
+      const end = areaFilter.scrollWidth - areaFilter.clientWidth;
+      const moreEnd = areaFilter.scrollLeft < end - 1;
+      areaFilterFrame.toggleAttribute('data-more-start', areaFilter.scrollLeft > 1);
+      areaFilterFrame.toggleAttribute('data-more-end', moreEnd);
+      if (moreEnd) areaFilterFrame.classList.add('nudge');
+    }
+    // Bring a chosen chip clear of the fades (as wide as the row's scroll padding), so it is never chosen
+    // half hidden. The row scrolls, not the page.
+    function revealChip(chip) {
+      const room = parseFloat(getComputedStyle(areaFilter).scrollPaddingInlineStart) || 0;
+      const row = areaFilter.getBoundingClientRect();
+      const box = chip.getBoundingClientRect();
+      const by = box.left < row.left + room ? box.left - row.left - room : box.right > row.right - room ? box.right - row.right + room : 0;
+      const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (by) areaFilter.scrollBy({left: by, behavior: smooth ? 'smooth' : 'auto'});
+    }
+    areaFilter.addEventListener('scroll', updateFilterEdges, {passive: true});
+    new ResizeObserver(updateFilterEdges).observe(areaFilter);
+    for (const arrow of areaFilterFrame.querySelectorAll('.filter-arrow')) {
+      arrow.addEventListener('click', () => {
+        const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        areaFilter.scrollBy({left: Number(arrow.dataset.step) * areaFilter.clientWidth * 0.7, behavior: smooth ? 'smooth' : 'auto'});
+      });
+    }
     try { shownArea = sessionStorage.getItem('catalog:area') || 'all'; } catch (_error) { /* storage may be unavailable */ }
 
     // The filter is a row of native radio buttons, like the cards: one tab stop, arrow keys move the choice.
@@ -278,6 +361,7 @@
         input.addEventListener('change', () => {
           if (!input.checked) return;
           shownArea = choice.id;
+          revealChip(chip);
           try { sessionStorage.setItem('catalog:area', shownArea); } catch (_error) { /* storage may be unavailable */ }
           applyAreaFilter();
         });
@@ -285,7 +369,8 @@
         areaFilter.append(chip);
       }
       // One area needs no filter.
-      areaFilter.hidden = areas.length < 2;
+      areaFilterFrame.hidden = areas.length < 2;
+      updateFilterEdges();
     }
 
     // Show the chosen area's group (or every group). A selected card the filter hides is let go for the first
@@ -320,7 +405,7 @@
         group.className = 'scenario-group';
         group.dataset.area = area.id;
         group.setAttribute('role', 'radiogroup');
-        const heading = document.createElement('h3');
+        const heading = document.createElement('h2');
         heading.className = 'group-heading';
         heading.id = `area-${area.id}`;
         const name = document.createElement('span');
@@ -855,7 +940,11 @@
         freshFor = '';
       }
     });
-    document.querySelector('#new-key').addEventListener('click', async () => {
+    document.querySelector('#new-key').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      button.classList.remove('turning');
+      void button.offsetWidth;
+      button.classList.add('turning');
       keyIsAuto = true;
       freshFor = '';
       scenarioKey.value = generateScenarioKey();
