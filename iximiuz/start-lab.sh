@@ -24,9 +24,10 @@ PUBLIC_KIBANA_URL=
 PUBLIC_LAUNCHER_URL=/launcher
 TELEMETRY_KIBANA_URL=same-origin
 TELEMETRY_LEARNING_URL=same-origin
-# Kibana Quest's playground page, the URL the contract's Links line records (plan-docs/KIBANA_QUEST.md).
-# Its release gate is open: quest v1 was published with an incident on 2026-12-02. Empty hides the link.
-KIBANA_QUEST_URL=https://labs.iximiuz.com/playgrounds/kibana-quest-6f3e22af
+# Kibana Quest's playground page. Empty hides the launcher card and the debrief link. The user decided on
+# 2026-12-09 that the guide links to the quest only once they say it is ready (plan-docs/KIBANA_QUEST.md,
+# G-5): until then leave this empty. When they do, set it to the page the contract's Links line records.
+KIBANA_QUEST_URL=
 EOF
 
 LAB_PREBUILT=1 ./build-all.sh
