@@ -401,7 +401,8 @@
       scenarioCatalog.replaceChildren();
       const groups = new Map();
       for (const area of catalogAreas()) {
-        const group = document.createElement('section');
+        // A div: a radiogroup role isn't allowed on a section (axe aria-allowed-role).
+        const group = document.createElement('div');
         group.className = 'scenario-group';
         group.dataset.area = area.id;
         group.setAttribute('role', 'radiogroup');
