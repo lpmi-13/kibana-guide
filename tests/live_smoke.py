@@ -121,7 +121,7 @@ def main():
     expect(status, completed, (200,))
     if completed["state"] != "COMPLETED":
         raise RuntimeError(f"run did not complete: {completed}")
-    status, cleaned = request_json(f"{learning}/api/runs/{run_id}", "DELETE")
+    status, cleaned = request_json(f"{learning}/api/runs/{run_id}", "DELETE", token=created["run_token"])
     expect(status, cleaned, (200,))
     if not cleaned.get("aborted"):
         raise RuntimeError(f"run cleanup failed: {cleaned}")

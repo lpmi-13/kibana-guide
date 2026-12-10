@@ -150,7 +150,8 @@ def new_session(pack, mode, seed=20261112, state="READY"):
     created = controller.public_state(run, include_manifest=True)
     session = server.create_session(created, mode)
     public_run = {key: value for key, value in created.items() if key != "manifest"}
-    samples.body("create_run", {"run": public_run, "session": server.session_public(session, include_connection=True)})
+    samples.body("create_run", {"run": public_run, "session": server.session_public(session, include_connection=True),
+                                "run_token": server.issue_run_token(public_run["run_id"])})
     run.update(state=state, ready_at=server.now_iso(), evidence={"completed": run["evidence"]["required"], "required": run["evidence"]["required"], "validators": {
         item["id"]: {"ready": True, "value": 42, "minimum": item.get("minimum")} for item in manifest["scenario"]["provisioning"].get("readiness_validators", [])}})
     session["utc_offset_minutes"] = -60

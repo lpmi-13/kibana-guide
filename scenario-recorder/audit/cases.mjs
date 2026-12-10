@@ -194,7 +194,7 @@ async function startFromLauncher(context, launcher, title, key, mode) {
   const [tab] = await Promise.all([context.waitForEvent('page'), launcher.locator('#start').click()]);
   const body = await (await created).json();
   await launcher.locator('#start:not([disabled])').waitFor({timeout: 240000}).catch(() => {});
-  return {page: tab, runId: body.run?.run_id, sessionId: body.session?.session_id, body};
+  return {page: tab, runId: body.run?.run_id, sessionId: body.session?.session_id, token: body.run_token, body};
 }
 
 async function binding(page) {
@@ -235,7 +235,7 @@ export async function replayCase(context, record, spec) {
     const rebound = await binding(tabs[0].page);
     if (rebound?.session !== tabs[0].sessionId) record.fail('refresh_lost_binding', 'a refreshed tab lost its session');
     // Cleaning up one run ends that tab's session only.
-    await deleteRun(tabs[1].runId);
+    await deleteRun(tabs[1]);
     await tabs[1].page.reload({waitUntil: 'domcontentloaded'});
     const ended = new LearnerTab(context, record, spec);
     ended.page = tabs[1].page;
@@ -255,7 +255,7 @@ export async function replayCase(context, record, spec) {
     await launcher.locator('#scenario-key').fill(`${spec.key}-x`.slice(0, 40));
     const [prep] = await Promise.all([context.waitForEvent('page'), launcher.locator('#start').click()]);
     const doomed = await (await failing).json();
-    await deleteRun(doomed.run?.run_id);
+    await deleteRun({runId: doomed.run?.run_id, token: doomed.run_token});
     const halted = await prep.locator('#back:not([hidden]) a').waitFor({timeout: 30000}).then(() => true).catch(() => false);
     if (!halted) record.fail('failed_preparation_no_return', 'a stopped preparation offered no way back to the launcher');
     if (!prep.url().startsWith(config.launcher)) record.fail('failed_preparation_left', `a stopped preparation left the preparation page: ${prep.url()}`);
@@ -267,6 +267,6 @@ export async function replayCase(context, record, spec) {
       await prep.waitForURL(url => url.pathname === '/' && url.href.startsWith(config.launcher), {timeout: 15000}).catch(() => record.fail('failed_preparation_no_return', 'Return to the launcher did not open it'));
     }
   } finally {
-    for (const item of tabs) await deleteRun(item.runId);
+    for (const item of tabs) await deleteRun(item);
   }
 }

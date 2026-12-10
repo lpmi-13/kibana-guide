@@ -270,9 +270,20 @@ class SessionEndingTests(unittest.TestCase):
     def test_a_replay_with_an_invalid_mode_never_reaches_the_controller(self):
         with LiveServer() as live:
             session = live.session()
-            status, body = live.request(f"/api/runs/{session['run_id']}/reset", "POST", {"mode": "solo", "scenario_key": "quiet-river-signal"})
+            status, body = live.request(f"/api/runs/{session['run_id']}/reset", "POST", {"mode": "solo", "scenario_key": "quiet-river-signal"}, token=session["controller_token"])
         self.assertEqual(status, 400)
         self.assertNotIn(("POST", f"{server.CONTROLLER_URL}/api/runs/{session['run_id']}/reset"), live.fake.calls)
+
+    def test_a_replay_close_or_feedback_needs_the_sessions_token(self):
+        with LiveServer() as live:
+            session = live.session()
+            reset = live.request(f"/api/runs/{session['run_id']}/reset", "POST", {"mode": "guided", "scenario_key": "quiet-river-signal"})
+            closed = live.request(f"/api/runs/{session['run_id']}", "DELETE", token="not-the-token")
+            feedback = live.request(f"/api/sessions/{session['id']}/feedback")
+            allowed = live.request(f"/api/sessions/{session['id']}/feedback", token=session["controller_token"])
+        self.assertEqual((reset[0], closed[0], feedback[0]), (401, 401, 401))
+        self.assertEqual(allowed[0], 409)  # authorized; this session has no feedback yet
+        self.assertFalse([call for call in live.fake.calls if call[0] in {"POST", "DELETE"}])
 
 
 class ControllerReplayTests(unittest.TestCase):

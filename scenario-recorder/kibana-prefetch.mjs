@@ -57,5 +57,5 @@ try {
   console.log(`${assets.length} files beyond /bootstrap.js's ${listed.size}, for Kibana ${kibana}: ${out}`);
 } finally {
   await browser.close();
-  await deleteRun(runId);
+  await deleteRun({runId, token: created.body.run_token});
 }

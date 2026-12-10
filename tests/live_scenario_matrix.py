@@ -82,6 +82,11 @@ class Failure(AssertionError):
     pass
 
 
+def run_auth(created):
+    """The header that lets this client discard, replay or close a run it created."""
+    return {"Authorization": f"Bearer {created['run_token']}"}
+
+
 def request_json(url, method="GET", payload=None, headers=None, timeout=30):
     request = Request(
         url,
@@ -147,8 +152,9 @@ class Lab:
         session = created["session"]
         return request_json(f"{self.learning}/api/sessions/{session['session_id']}", headers={"Authorization": f"Bearer {session['connection_token']}"})
 
-    def cleanup(self, run_id):
-        status, result = request_json(f"{self.learning}/api/runs/{run_id}", "DELETE")
+    def cleanup(self, created):
+        run_id = created["run"]["run_id"]
+        status, result = request_json(f"{self.learning}/api/runs/{run_id}", "DELETE", headers=run_auth(created))
         if status != 200 or not result.get("aborted"):
             raise Failure(f"{run_id}: cleanup failed ({status}): {result}")
 
@@ -398,7 +404,7 @@ def run_pack(lab, entry, key):
         if run.get("state") != "COMPLETED":
             raise Failure(f"run is {run.get('state')} after its answer, not COMPLETED")
     finally:
-        lab.cleanup(run_id)
+        lab.cleanup(created)
         if ready:
             lab.assert_cleaned(ready)
     return report
@@ -424,17 +430,17 @@ def check_replay(lab, entry):
         if manifests[2]["parameters"] == manifests[0]["parameters"]:
             raise Failure("a different scenario key produced the same parameters")
         run_id = first["run"]["run_id"]
-        status, body = request_json(f"{lab.learning}/api/runs/{run_id}/reset", "POST", {"scenario_key": "short", "mode": "challenge"})
+        status, body = request_json(f"{lab.learning}/api/runs/{run_id}/reset", "POST", {"scenario_key": "short", "mode": "challenge"}, run_auth(first))
         if status != 400:
             raise Failure(f"a replay with an invalid key was not rejected ({status}): {body}")
-        status, body = request_json(f"{lab.learning}/api/runs/{run_id}/reset", "POST", {"scenario_key": keys[0], "mode": "solo"})
+        status, body = request_json(f"{lab.learning}/api/runs/{run_id}/reset", "POST", {"scenario_key": keys[0], "mode": "solo"}, run_auth(first))
         if status != 400:
             raise Failure(f"a replay with an invalid mode was not rejected ({status}): {body}")
         status, run = request_json(f"{lab.learning}/api/runs/{run_id}")
         if run.get("state") != "READY":
             raise Failure(f"a rejected replay changed the run to {run.get('state')}")
         lab.answer(first, {"client_utc_offset_minutes": 0})
-        status, replayed = request_json(f"{lab.learning}/api/runs/{run_id}/reset", "POST", {"scenario_key": keys[0], "mode": "challenge"})
+        status, replayed = request_json(f"{lab.learning}/api/runs/{run_id}/reset", "POST", {"scenario_key": keys[0], "mode": "challenge"}, run_auth(first))
         if status != 202:
             raise Failure(f"replay failed ({status}): {replayed}")
         replacement = replayed
@@ -442,7 +448,7 @@ def check_replay(lab, entry):
         if lab.manifest(replayed["run"]["run_id"])["parameters"] != manifests[0]["parameters"]:
             raise Failure("a replay with the same key changed the incident's parameters")
         session = first["session"]
-        status, feedback = request_json(f"{lab.learning}/api/sessions/{session['session_id']}/feedback")
+        status, feedback = request_json(f"{lab.learning}/api/sessions/{session['session_id']}/feedback", headers={"Authorization": f"Bearer {session['connection_token']}"})
         if status != 200:
             raise Failure(f"the replayed session's feedback was lost ({status}): {feedback}")
         status, state = lab.session_status(first)
@@ -451,7 +457,7 @@ def check_replay(lab, entry):
         return {"scenario": entry["id"], "keys": keys[:2], "parameters_reproduced": True}
     finally:
         for created in [*runs, *([replacement] if replacement else [])]:
-            request_json(f"{lab.learning}/api/runs/{created['run']['run_id']}", "DELETE")
+            request_json(f"{lab.learning}/api/runs/{created['run']['run_id']}", "DELETE", headers=run_auth(created))
 
 
 def check_isolation(lab, entry):
@@ -465,7 +471,7 @@ def check_isolation(lab, entry):
             check_truth(lab.manifest(item["run_id"]))
     finally:
         for created in (first, second):
-            lab.cleanup(created["run"]["run_id"])
+            lab.cleanup(created)
     return {"scenario": entry["id"], "isolated": True}
 
 

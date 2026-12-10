@@ -40,9 +40,9 @@ class HandoffRelayTests(unittest.TestCase):
         with urlopen(f"{self.base}{path}") as response:
             return response.status, json.loads(response.read())
 
-    def post(self, path, body):
+    def post(self, path, body, headers=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
-        request = Request(f"{self.base}{path}", data=data, method="POST", headers={"Content-Type": "application/json"})
+        request = Request(f"{self.base}{path}", data=data, method="POST", headers={"Content-Type": "application/json", **(headers or {})})
         try:
             with urlopen(request) as response:
                 return response.status
@@ -53,8 +53,10 @@ class HandoffRelayTests(unittest.TestCase):
         self.assertEqual(self.get(f"/preparing/handoff/{LAUNCH_ID}"), (200, {"pending": True}))
 
     def test_the_tab_reads_the_url_the_launcher_posted(self):
+        # On iximiuz the launcher and Kibana share the playground's origin, behind its proxy.
         url = "https://lab.example/app/discover#/view/incident-investigation?incident_coach_session=s1"
-        self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", {"url": url}), 204)
+        launcher = {"Origin": "https://lab.example", "Sec-Fetch-Site": "same-origin"}
+        self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", {"url": url}, launcher), 204)
         self.assertEqual(self.get(f"/preparing/handoff/{LAUNCH_ID}"), (200, {"url": url}))
         # Reading doesn't consume it, so a refreshed tab can still find it.
         self.assertEqual(self.get(f"/preparing/handoff/{LAUNCH_ID}"), (200, {"url": url}))
@@ -68,6 +70,25 @@ class HandoffRelayTests(unittest.TestCase):
         for body in ({"url": "javascript:alert(1)"}, {"url": 7}, {"halt": {"heading": 1}}, {"halt": "stop"}, [], b"not json"):
             self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", body), 400, body)
         self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", {"url": "https://x/" + "a" * 9000}), 413)
+        self.assertEqual(self.get(f"/preparing/handoff/{LAUNCH_ID}"), (200, {"pending": True}))
+
+    def test_the_tab_is_only_ever_sent_to_kibana(self):
+        launcher = {"Origin": "https://lab.example", "Sec-Fetch-Site": "same-origin"}
+        kibana = f"{service.KIBANA_ORIGIN}/s/lab-1/app/discover"
+        self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", {"url": kibana}), 204)
+        for body, headers in (({"url": "https://attacker.example/phish"}, {}),
+                              ({"url": "https://attacker.example/phish"}, launcher),
+                              ({"halt": {"heading": "h", "message": "m", "link": "https://attacker.example/"}}, launcher)):
+            with self.subTest(body=body, headers=headers):
+                self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", body, headers), 400)
+        self.assertEqual(self.get(f"/preparing/handoff/{LAUNCH_ID}"), (200, {"url": kibana}))
+
+    def test_only_the_launchers_own_pages_can_post_an_outcome(self):
+        kibana = {"url": f"{service.KIBANA_ORIGIN}/app/discover"}
+        # Another site's page (its browser names it), a form or no-cors fetch's text/plain, another host name.
+        self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", kibana, {"Origin": "https://attacker.example"}), 403)
+        self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", kibana, {"Content-Type": "text/plain"}), 415)
+        self.assertEqual(self.post(f"/preparing/handoff/{LAUNCH_ID}", kibana, {"Host": "attacker.example"}), 421)
         self.assertEqual(self.get(f"/preparing/handoff/{LAUNCH_ID}"), (200, {"pending": True}))
 
     def test_launch_ids_must_look_like_ids(self):

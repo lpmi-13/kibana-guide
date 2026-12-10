@@ -489,7 +489,7 @@
     // service stops handing it out (PREPARED_RUN_MAX_AGE_SECONDS), a few times at most for a tab left open.
     const PREPARE_REFRESH_MS = 150000;
     const PREPARE_REFRESH_LIMIT = 3;
-    let prepared = null; // {runId, scenario, key, at}
+    let prepared = null; // {runId, runToken, scenario, key, at}
     let preparing = null; // {scenario, key}
     let prepareTimer = 0;
     let prepareSequence = 0;
@@ -531,8 +531,10 @@
       if (!held) return;
       if (held === prepared) prepared = null;
       const url = `${learningUrl}/api/runs/${encodeURIComponent(held.runId)}/discard`;
-      if (beacon && navigator.sendBeacon?.(url, '{}')) return;
-      fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}', keepalive: true}).catch(() => {});
+      // The run's token says this launcher prepared it. A beacon can't set headers, so it rides in the body.
+      const body = JSON.stringify({run_token: held.runToken});
+      if (beacon && navigator.sendBeacon?.(url, body)) return;
+      fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body, keepalive: true}).catch(() => {});
     }
     function schedulePrepare(delay = 700, {refresh = false} = {}) {
       clearTimeout(prepareTimer);
@@ -559,7 +561,7 @@
         const response = await fetch(`${learningUrl}/api/runs`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({scenario, scenario_key: key, prepare: true})});
         const result = await response.json();
         if (!response.ok) return;
-        const held = {runId: result.run.run_id, scenario, key, at: Date.now()};
+        const held = {runId: result.run.run_id, runToken: result.run_token, scenario, key, at: Date.now()};
         // The choice moved on (or Start was pressed) while this one was being made: let it go.
         if (sequence !== prepareSequence || starting || scenario !== selectedScenario || key !== scenarioKey.value) {
           discardPrepared(held);
@@ -916,10 +918,10 @@
         await freshKey(scenario);
         const key = scenarioKey.value;
         // Hand the run prepared for this card and key to Start; one prepared for another choice is let go.
-        const claim = prepared?.scenario === scenario && prepared?.key === key ? prepared.runId : null;
+        const claim = prepared?.scenario === scenario && prepared?.key === key ? prepared : null;
         if (claim) prepared = null;
         else discardPrepared();
-        const response = await fetch(`${learningUrl}/api/runs`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scenario,mode:modeSelect.value,scenario_key:key,...(claim ? {prepared_run_id: claim} : {})})});
+        const response = await fetch(`${learningUrl}/api/runs`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scenario,mode:modeSelect.value,scenario_key:key,...(claim ? {prepared_run_id: claim.runId, prepared_run_token: claim.runToken} : {})})});
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || `Start failed (${response.status})`);
         rememberKey(scenario, key);

@@ -474,6 +474,8 @@ export interface RunPublic {
 export interface CreateRunResponse {
   run: RunPublic;
   session: SessionConnection;
+  /** Lets its holder discard, replay or close the run (a session's connection_token does too). */
+  run_token: string;
 }
 
 /** POST /api/sessions/<id>/actions. */

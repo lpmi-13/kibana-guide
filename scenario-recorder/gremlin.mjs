@@ -569,7 +569,7 @@ async function runEpisode(browser, spec, root) {
     await writeFile(path.join(record.directory, 'actions.json'), JSON.stringify(actions, null, 2));
     if (record.findings.length) await record.snapshot(tab.page || context.pages().at(-1), context);
     else await context.tracing.stop().catch(() => {});
-    await deleteRun(tab.run?.runId);
+    await deleteRun(tab.run);
     await context.close().catch(() => {});
   }
   const replay = `node gremlin.mjs --replay ${record.directory}`;

@@ -263,7 +263,7 @@ class IncidentSessionClient {
 
   /** @returns {Promise<Feedback>} */
   async getFeedback() {
-    const response = await fetch(`${this.server}/api/sessions/${this.sessionId}/feedback`);
+    const response = await fetch(`${this.server}/api/sessions/${this.sessionId}/feedback`, {headers: {Authorization: `Bearer ${this.token}`}});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `Feedback unavailable (${response.status})`);
     return result;
@@ -303,7 +303,7 @@ class IncidentSessionClient {
    */
   async close() {
     const status = await this.status();
-    if (this.runId) fetch(`${this.server}/api/runs/${encodeURIComponent(this.runId)}`, {method: 'DELETE', keepalive: true}).catch(() => {});
+    if (this.runId) fetch(`${this.server}/api/runs/${encodeURIComponent(this.runId)}`, {method: 'DELETE', headers: {Authorization: `Bearer ${this.token}`}, keepalive: true}).catch(() => {});
     this.forget();
     return status?.launcher_url || defaultLauncherUrl();
   }

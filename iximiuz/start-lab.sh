@@ -20,6 +20,10 @@ SCENARIO_SEED=20260822
 SCENARIO_AUTO_START=true
 SCENARIO_TRACK=mvp
 KIBANA_GATEWAY_BIND=0.0.0.0
+# The lab's services answer only to localhost names, against DNS rebinding from the learner's own browser.
+# This VM is reached only through iximiuz's authenticated proxy, under a playground host name that isn't
+# fixed here, and no learner's browser can reach its ports directly, so every name is served.
+LAB_ALLOW_ANY_HOST=true
 PUBLIC_KIBANA_URL=
 PUBLIC_LAUNCHER_URL=/launcher
 TELEMETRY_KIBANA_URL=same-origin

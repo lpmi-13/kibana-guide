@@ -194,7 +194,7 @@ async function main() {
     await browser.close();
     let cleanup = {attempted: true, completed: false};
     try {
-      const result = await jsonRequest(`${learningUrl}/api/runs/${created.run.run_id}`, {method: 'DELETE'});
+      const result = await jsonRequest(`${learningUrl}/api/runs/${created.run.run_id}`, {method: 'DELETE', headers: {Authorization: `Bearer ${created.run_token}`}});
       cleanup = {attempted: true, completed: Boolean(result.aborted)};
     } catch (error) {
       cleanupError = error;

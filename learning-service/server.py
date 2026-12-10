@@ -39,6 +39,53 @@ _log_handler = RotatingFileHandler(
 _log_handler.setFormatter(logging.Formatter("%(message)s"))
 _log_writer.addHandler(_log_handler)
 ALLOWED_ORIGINS = {value.rstrip("/") for value in os.getenv("ALLOWED_ORIGINS", "http://localhost:5601,http://127.0.0.1:5601,http://localhost:8090").split(",")}
+# Who may use this service. It has no logins (the learner's browser holds its tokens), so these checks
+# are about the other web pages that browser opens:
+# - Host: only the names the lab is reached by. A page whose own domain is re-pointed at 127.0.0.1 (DNS
+#   rebinding) reaches the published port under that domain's name. LAB_ALLOWED_HOSTS adds names (a LAN
+#   address, say); LAB_ALLOW_ANY_HOST=true is for a machine no learner's browser reaches directly (the
+#   iximiuz VM, behind its authenticated proxy).
+# - Origin: browsers name the page behind every WebSocket and POST, so only the lab's own pages may open
+#   a session socket or change anything (origin_allowed).
+# - Content-Type: a JSON body must say so. A cross-site form or no-cors fetch can't, without a CORS
+#   preflight that is refused for any origin not in ALLOWED_ORIGINS.
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1", "learning-service"} | {
+    value.strip().lower() for value in os.getenv("LAB_ALLOWED_HOSTS", "").split(",") if value.strip()}
+ALLOW_ANY_HOST = os.getenv("LAB_ALLOW_ANY_HOST", "false").lower() in {"1", "true", "yes"}
+
+
+def host_name(value):
+    """A Host header's name, lowercased, without its port or an IPv6 address's brackets."""
+    value = (value or "").strip().lower()
+    if value.startswith("["):
+        return value[1:value.index("]")] if "]" in value else value
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
+def host_allowed(headers):
+    return ALLOW_ANY_HOST or host_name(headers.get("Host")) in ALLOWED_HOSTS
+
+
+def origin_allowed(headers):
+    """Whether a request comes from one of the lab's pages, or from no page at all (curl, the tests, the
+    other lab services send no Origin). A page on this service's own origin qualifies whether a proxy
+    kept its Host (the gateway does) or not (the browser's Sec-Fetch-Site still says same-origin)."""
+    origin = headers.get("Origin")
+    if origin is None:
+        return True
+    origin = origin.strip().rstrip("/")
+    if origin in ALLOWED_ORIGINS or headers.get("Sec-Fetch-Site") == "same-origin":
+        return True
+    parsed = urlparse(origin)
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc) and parsed.netloc.lower() == (headers.get("Host") or "").strip().lower()
+
+
+def declares_json(headers):
+    return headers.get("Content-Type", "").split(";", 1)[0].strip().lower() == "application/json"
+
+
+def same_token(given, expected):
+    return bool(given and expected) and secrets.compare_digest(str(given).encode(), str(expected).encode())
 
 sessions = {}
 sessions_lock = threading.RLock()
@@ -58,6 +105,49 @@ MAX_PREPARED_RUNS = int(os.getenv("MAX_PREPARED_RUNS", "2"))
 # objects. A live fault or a managed resource (an alert rule) would touch what other runs see.
 PREPARABLE_STRATEGIES = {"seeded-events", "saved-objects"}
 prepared_runs = {}
+
+# The token that lets a client act on a run this service created (claim, discard, replay, close). The
+# launcher gets it when it prepares or starts the run; the coach uses its session's own token instead
+# (run_authorized). A run id alone appears in URLs, logs and Kibana, so it never lets anyone end or
+# replace a run. Tokens are forgotten with the sessions they outlive (SESSION_RETENTION_SECONDS).
+run_tokens = {}  # run id -> (token, issued at)
+run_tokens_lock = threading.Lock()
+
+
+def issue_run_token(run_id):
+    now = time.monotonic()
+    token = secrets.token_urlsafe(24)
+    with run_tokens_lock:
+        for stale in [key for key, (_token, at) in run_tokens.items() if now - at > SESSION_RETENTION_SECONDS]:
+            del run_tokens[stale]
+        run_tokens[run_id] = (token, now)
+    return token
+
+
+def run_token(run_id):
+    with run_tokens_lock:
+        entry = run_tokens.get(run_id)
+    return entry[0] if entry else None
+
+
+def forget_run_token(run_id):
+    with run_tokens_lock:
+        run_tokens.pop(run_id, None)
+
+
+def run_authorized(handler, run_id, payload=None):
+    """Whether the request carries the run's token, or the token of a session on that run. The bearer
+    header is the usual place; a body's `run_token` serves navigator.sendBeacon, which can't set headers."""
+    header = handler.headers.get("Authorization", "")
+    token = header.removeprefix("Bearer ") if header.startswith("Bearer ") else ""
+    if not token and isinstance(payload, dict) and isinstance(payload.get("run_token"), str):
+        token = payload["run_token"]
+    if not token:
+        return False
+    if same_token(token, run_token(run_id)):
+        return True
+    with sessions_lock:
+        return any(session["run_id"] == run_id and same_token(token, session["controller_token"]) for session in sessions.values())
 prepared_lock = threading.Lock()
 
 MODE_POLICIES = {
@@ -1520,7 +1610,7 @@ def submit_answer(session, payload):
 def authorized(handler, session, query=None):
     header = handler.headers.get("Authorization", "")
     token = header.removeprefix("Bearer ") if header.startswith("Bearer ") else (query or {}).get("token", [""])[0]
-    return bool(session.get("controller_token") and secrets.compare_digest(token, session["controller_token"]))
+    return same_token(token, session.get("controller_token"))
 
 
 def send_frame(connection, payload, opcode=1):
@@ -1570,15 +1660,34 @@ def read_frame(connection):
 class Handler(BaseHTTPRequestHandler):
     server_version = "learning-service/1"
 
+    def refused(self, changes=False, json_body=False):
+        """Answer, and return True, when a request isn't one the lab's own pages or tools would send (see
+        ALLOWED_HOSTS): another host name, a page from another origin opening a socket or changing
+        something, or a JSON body sent under another content type."""
+        if not host_allowed(self.headers):
+            self.respond(421, {"error": "this service answers only the lab's own host names (see LAB_ALLOWED_HOSTS)"})
+            return True
+        if changes and not origin_allowed(self.headers):
+            self.respond(403, {"error": "this request did not come from one of the lab's pages"})
+            return True
+        if json_body and not declares_json(self.headers):
+            self.respond(415, {"error": "send the request body as application/json"})
+            return True
+        return False
+
     def do_OPTIONS(self):
+        if self.refused():
+            return
         self.send_response(204)
         self.cors_headers()
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
         self.end_headers()
 
     def do_GET(self):
         parsed = urlparse(self.path)
+        if self.refused(changes=self.headers.get("Upgrade", "").lower() == "websocket"):
+            return
         if parsed.path == "/health":
             self.respond(200, {"status": "ok", "sessions": len(sessions)})
             return
@@ -1609,6 +1718,8 @@ class Handler(BaseHTTPRequestHandler):
                 session = lookup_session(parts[2])
                 if not session:
                     self.respond(404, {"error": "session not found"})
+                elif not authorized(self, session, parse_qs(parsed.query)):
+                    self.respond(401, {"error": "invalid controller token"})
                 elif not session["feedback"]:
                     self.respond(409, {"error": "feedback is not available yet"})
                 else:
@@ -1622,10 +1733,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         parts = parsed.path.strip("/").split("/")
+        # Closing the launcher discards its prepared run with navigator.sendBeacon, which sends text/plain
+        # (its run token rides in the body); every other POST is JSON.
+        discard = len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "discard"
+        if self.refused(changes=True, json_body=not discard):
+            return
         try:
             payload = self.read_json()
         except (ValueError, json.JSONDecodeError) as error:
             self.respond(400, {"error": str(error)})
+            return
+        if not isinstance(payload, dict):
+            self.respond(400, {"error": "expected a JSON object"})
             return
 
         if parsed.path == "/api/runs":
@@ -1639,16 +1758,22 @@ class Handler(BaseHTTPRequestHandler):
                 if status >= 400:
                     self.respond(status, run)
                     return
-                discard_runs(remember_prepared(run, scenario, payload["scenario_key"]))
-                self.respond(202, {"run": {key: value for key, value in run.items() if key != "manifest"}, "prepared": True})
+                token = issue_run_token(run["run_id"])
+                evicted = remember_prepared(run, scenario, payload["scenario_key"])
+                for run_id in evicted:
+                    forget_run_token(run_id)
+                discard_runs(evicted)
+                self.respond(202, {"run": {key: value for key, value in run.items() if key != "manifest"}, "prepared": True, "run_token": token})
                 return
             mode = payload.get("mode", "guided")
             if mode not in MODE_POLICIES:
                 self.respond(400, {"error": "mode must be demonstration, guided, or challenge"})
                 return
             run = None
-            if payload.get("prepared_run_id"):
-                run = claim_prepared(str(payload["prepared_run_id"]), scenario, payload.get("scenario_key"))
+            claim = str(payload.get("prepared_run_id") or "")
+            # Only the launcher that prepared a run (it holds the run's token) can claim it.
+            if claim and same_token(payload.get("prepared_run_token"), run_token(claim)):
+                run = claim_prepared(claim, scenario, payload.get("scenario_key"))
             prepared = run is not None
             if run is None:
                 run_request = {"scenario": scenario}
@@ -1662,7 +1787,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
             session = create_session(run, mode)
             public_run = {key: value for key, value in run.items() if key != "manifest"}
-            self.respond(202, {"run": public_run, "session": session_public(session, include_connection=True), "prepared": prepared})
+            token = run_token(public_run["run_id"]) if prepared else issue_run_token(public_run["run_id"])
+            self.respond(202, {"run": public_run, "session": session_public(session, include_connection=True), "prepared": prepared, "run_token": token})
             return
 
         if parsed.path == "/api/scenario-keys":
@@ -1675,7 +1801,10 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "discard":
             # The launcher let go of a run it prepared (another card, another key, the tab closed). Only a
             # run still waiting unclaimed can be discarded this way, never one a session is using.
-            if forget_prepared(parts[2]):
+            if not run_authorized(self, parts[2], payload):
+                self.respond(401, {"error": "invalid run token"})
+            elif forget_prepared(parts[2]):
+                forget_run_token(parts[2])
                 discard_runs([parts[2]])
                 self.respond(202, {"discarded": True})
             else:
@@ -1683,18 +1812,23 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "reset":
+            if not run_authorized(self, parts[2]):
+                self.respond(401, {"error": "invalid run token"})
+                return
             # Validate before the controller stops the run being replayed: a rejected replay must not cost
             # the learner the run (and debrief) they already have.
             mode = payload.get("mode", "guided")
             if mode not in MODE_POLICIES:
                 self.respond(400, {"error": "mode must be demonstration, guided, or challenge"})
                 return
-            status, run = http_json(f"{CONTROLLER_URL}/api/runs/{parts[2]}/reset", "POST", payload, timeout=20)
+            status, run = http_json(f"{CONTROLLER_URL}/api/runs/{parts[2]}/reset", "POST", {key: value for key, value in payload.items() if key in {"scenario_key", "seed"}}, timeout=20)
             if status >= 400:
                 self.respond(status, run)
                 return
+            forget_run_token(parts[2])
             session = create_session(run, mode)
-            self.respond(202, {"run": {key: value for key, value in run.items() if key != "manifest"}, "session": session_public(session, include_connection=True)})
+            self.respond(202, {"run": {key: value for key, value in run.items() if key != "manifest"}, "session": session_public(session, include_connection=True),
+                               "run_token": issue_run_token(run["run_id"])})
             return
 
         if len(parts) == 4 and parts[:2] == ["api", "sessions"]:
@@ -1734,10 +1868,17 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(404, {"error": "not found"})
 
     def do_DELETE(self):
+        if self.refused(changes=True):
+            return
         parts = urlparse(self.path).path.strip("/").split("/")
         if len(parts) == 3 and parts[:2] == ["api", "runs"]:
+            if not run_authorized(self, parts[2]):
+                self.respond(401, {"error": "invalid run token"})
+                return
             forget_prepared(parts[2])
             status, result = http_json(f"{CONTROLLER_URL}/api/runs/{parts[2]}", "DELETE", timeout=30)
+            if status < 400:
+                forget_run_token(parts[2])
             self.respond(status, result)
             return
         self.respond(404, {"error": "not found"})

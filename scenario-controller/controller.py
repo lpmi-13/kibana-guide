@@ -45,6 +45,10 @@ LAB_RETENTION = os.getenv("LAB_RETENTION", "8h")
 # window has passed, so a long-lived controller does not hold every run it ever started.
 COMPLETED_RETENTION_SECONDS = float(os.getenv("COMPLETED_RETENTION_SECONDS", "600"))
 ENDED_STATES = {"COMPLETED", "ABORTED", "FAILED"}
+# At most this many runs that haven't ended at once. Each holds a Kibana Space and its data, and some
+# hold more (a live fault's traffic, an alert rule checked every few seconds), so an unbounded stream of
+# run requests would exhaust the machine. Generous for one learner: the launcher prepares at most two.
+MAX_ACTIVE_RUNS = int(os.getenv("MAX_ACTIVE_RUNS", "20"))
 METRIC_TAIL_SECONDS = int(os.getenv("METRIC_TAIL_SECONDS", str(3 * 3600)))
 METRIC_TAIL_INTERVAL_SECONDS = 30
 # How far a run's ordinary background requests reach on each side of the pack's own hour of seeded
@@ -1685,6 +1689,10 @@ class RunAborted(Exception):
     """The run was stopped (stop_run) while it was still being prepared."""
 
 
+class RunLimitReached(Exception):
+    """MAX_ACTIVE_RUNS runs are already open."""
+
+
 def lifecycle(manifest, stop):
     """Prepare a run, step by step, until it is READY.
 
@@ -1767,6 +1775,8 @@ def create_run(seed=None, scenario_name=None, scenario_key=SCENARIO_KEY_UNSET):
     stop = threading.Event()
     run = {"manifest": manifest, "state": "CREATED", "evidence": {"completed": 0, "required": max(1, len(manifest["scenario"]["provisioning"].get("readiness_validators", [])))}, "stop": stop}
     with state_lock:
+        if sum(1 for existing in runs.values() if existing["state"] not in ENDED_STATES) >= MAX_ACTIVE_RUNS:
+            raise RunLimitReached(f"{MAX_ACTIVE_RUNS} investigations are already open. Finish or close one, then start again.")
         runs[manifest["run_id"]] = run
         current_run_id = manifest["run_id"]
         MANIFEST_DIR.mkdir(parents=True, exist_ok=True)
@@ -1887,10 +1897,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
+        # Every caller (the learning service, build-all.sh, the tests) sends JSON; a web page can't send
+        # that content type to another origin without a CORS preflight, which this service never answers.
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            self.respond(415, {"error": "send the request body as application/json"})
+            return
         try:
             payload = self.read_json()
         except (ValueError, json.JSONDecodeError) as error:
             self.respond(400, {"error": str(error)})
+            return
+        if not isinstance(payload, dict):
+            self.respond(400, {"error": "expected a JSON object"})
             return
         parts = parsed.path.strip("/").split("/")
         try:
@@ -1938,6 +1956,9 @@ class Handler(BaseHTTPRequestHandler):
                 result = transition_run(parts[2], str(payload.get("state", "")).upper())
                 self.respond(200, result)
                 return
+        except RunLimitReached as error:
+            self.respond(429, {"error": str(error)})
+            return
         except KeyError as error:
             self.respond(404, {"error": str(error)})
             return

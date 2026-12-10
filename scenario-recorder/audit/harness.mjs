@@ -54,8 +54,9 @@ export async function manifest(runId) {
   return JSON.parse(stdout);
 }
 
-export async function deleteRun(runId) {
-  if (runId) await api(`/api/runs/${runId}`, {method: 'DELETE'}).catch(() => {});
+// A run is closed with its session's token (a run id alone can't end a run).
+export async function deleteRun(run) {
+  if (run?.runId) await api(`/api/runs/${run.runId}`, {method: 'DELETE', token: run.token}).catch(() => {});
 }
 
 // ------------------------------------------------------------------------------------------------

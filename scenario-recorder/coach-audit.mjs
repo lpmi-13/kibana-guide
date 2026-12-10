@@ -159,7 +159,7 @@ function missingTokens(value, text) {
 
 async function checkCompletion(tab, state) {
   const {record} = tab;
-  const {mode, runId, sessionId} = tab.run;
+  const {mode, runId, sessionId, token} = tab.run;
   await record.screenshot(tab.page, 'debrief');
   // The debrief is the only coach UI on screen: the card isn't left showing through its backdrop.
   if (state.panelVisible) record.fail('card_behind_debrief', 'the coach card is still visible behind the debrief');
@@ -169,7 +169,7 @@ async function checkCompletion(tab, state) {
     if (final !== 'COMPLETED') await sleep(500);
   }
   if (final !== 'COMPLETED') record.fail('run_not_completed', `the debrief appeared but the controller run is ${final}`);
-  const feedback = (await api(`/api/sessions/${sessionId}/feedback`)).body || {};
+  const feedback = (await api(`/api/sessions/${sessionId}/feedback`, {token})).body || {};
   const runManifest = await manifest(runId);
   record.spec.seed = runManifest.seed;
   record.spec.parameters = runManifest.parameters || null;
@@ -307,7 +307,7 @@ async function robustness(tab, deadline) {
   tab.expectErrors = false;
   tab.networkFailures.length = 0;
   // An expired session: the run is cleaned up; after a reload the coach offers the way back.
-  await deleteRun(tab.run.runId);
+  await deleteRun(tab.run);
   tab.networkFailures.length = 0;
   await page.reload({waitUntil: 'domcontentloaded'});
   const ended = await tab.waitFor(state => /session ended/i.test(state.eyebrow) || state.choices.includes('Return to the launcher'), {timeout: 60000, label: 'the session-ended card'}).catch(() => null);
@@ -360,7 +360,7 @@ async function runCase(browser, spec, root) {
     tab.finish();
     if (record.findings.length) await record.snapshot(tab.page || context.pages().at(-1), context);
     else await context.tracing.stop().catch(() => {});
-    await deleteRun(tab.run?.runId);
+    await deleteRun(tab.run);
     await context.close().catch(() => {});
   }
   const summary = await record.save({name, run_id: tab.run?.runId || null, seconds: Math.round((Date.now() - started) / 1000), error: crashed?.message || null});

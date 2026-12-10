@@ -171,6 +171,11 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path != "/_control/fault":
             self.respond_json(404, {"error": "not found"})
             return
+        # Only the scenario controller sets faults, always as JSON. A web page can't send that content
+        # type to another origin without a CORS preflight, which this service never answers.
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            self.respond_json(415, {"error": "send the fault as application/json"})
+            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 16 * 1024:

@@ -87,9 +87,12 @@ class IncidentDebrief {
   show(feedback) {
     const dialog = document.createElement('dialog');
     dialog.className = 'incident-debrief';
+    // The service's values reach the markup below only as numbers; its text goes in as textContent.
+    const count = value => Number(value) || 0;
     if (feedback.assistance?.step_count != null) {
-      const help = feedback.assistance;
-      const steps = help.step_count;
+      const raw = feedback.assistance;
+      const help = Object.fromEntries(['independent_steps', 'hints', 'hinted_steps', 'demonstrated_steps', 'shown_steps'].map(name => [name, count(raw[name])]));
+      const steps = count(raw.step_count);
       const score = Math.max(0, Math.min(100, Number(feedback.total) || 0));
       const tier = IncidentDebrief.tier(score);
       // The ring is an SVG circle of circumference 100 (r ≈ 15.915), so the dash length is the score.
@@ -163,18 +166,19 @@ class IncidentDebrief {
       return;
     }
     const components = Object.entries(feedback.components || {}).filter(([name]) => IncidentDebrief.componentLabels[name])
-      .map(([name, score]) => `<li><span>${IncidentDebrief.componentLabels[name]}</span><strong>${score}</strong></li>`).join('');
+      .map(([name, score]) => `<li><span>${IncidentDebrief.componentLabels[name]}</span><strong>${count(score)}</strong></li>`).join('');
     const detourSteps = feedback.step_detours || [];
     const result = feedback.scored === false
-      ? `Completion: ${feedback.completion ?? 'unscored walkthrough'}${feedback.completion != null ? '%' : ''}`
-      : `Score: ${feedback.total}/100`;
+      ? `Completion: ${feedback.completion != null ? `${count(feedback.completion)}%` : 'unscored walkthrough'}`
+      : `Score: ${count(feedback.total)}/100`;
     dialog.innerHTML = `<form method="dialog"><button class="dialog-close" aria-label="Close debrief">×</button></form>
-      <h2>Investigation debrief</h2><p>${feedback.summary}</p><p class="total">${result}</p>
+      <h2>Investigation debrief</h2><p class="debrief-summary"></p><p class="total">${result}</p>
       <section class="debrief-answers" hidden><h3>Your answer</h3><ul></ul></section>
-      <ul>${components}</ul><p>Assistance: ${feedback.assistance.hints} hints; ${feedback.assistance.demonstrated_steps} demonstrated steps.</p>
+      <ul>${components}</ul><p>Assistance: ${count(feedback.assistance?.hints)} hints; ${count(feedback.assistance?.demonstrated_steps)} demonstrated steps.</p>
       <p class="debrief-route"><strong>Reference route:</strong> <span></span></p>
       <section class="debrief-detours" hidden><h3>Detours</h3><ul></ul></section>
       ${this.footer('debrief-footer')}`;
+    dialog.querySelector('.debrief-summary').textContent = feedback.summary || '';
     // Each graded answer beside what the evidence showed, so a miss says what it should have been.
     // The learner's own text goes in as text, never markup.
     const answers = dialog.querySelector('.debrief-answers');

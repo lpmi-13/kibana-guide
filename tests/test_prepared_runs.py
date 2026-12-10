@@ -80,12 +80,14 @@ class PreparedRunTests(unittest.TestCase):
         self.patch.start()
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.tokens = {}
 
     def tearDown(self):
         self.httpd.shutdown()
         self.httpd.server_close()
         self.patch.stop()
         server.prepared_runs.clear()
+        server.run_tokens.clear()
 
     def post(self, path, payload):
         request = Request(f"http://127.0.0.1:{self.httpd.server_address[1]}{path}", data=json.dumps(payload).encode(),
@@ -102,12 +104,16 @@ class PreparedRunTests(unittest.TestCase):
         self.assertTrue(body["prepared"])
         self.assertNotIn("session", body)
         self.assertNotIn("manifest", body["run"])
+        self.tokens[body["run"]["run_id"]] = body["run_token"]
         return body["run"]["run_id"]
+
+    def claim(self, run_id, **request):
+        """Start with the run this launcher prepared, as the launcher does: its id and its token."""
+        return self.post("/api/runs", {**request, "prepared_run_id": run_id, "prepared_run_token": self.tokens[run_id]})
 
     def test_start_takes_the_run_prepared_for_its_card_and_key(self):
         run_id = self.prepare()
-        status, body = self.post("/api/runs", {"scenario": "http-error-regression", "scenario_key": "quiet-river-signal",
-                                               "mode": "demonstration", "prepared_run_id": run_id})
+        status, body = self.claim(run_id, scenario="http-error-regression", scenario_key="quiet-river-signal", mode="demonstration")
         self.assertEqual(status, 202, body)
         self.assertTrue(body["prepared"])
         self.assertEqual(body["run"]["run_id"], run_id)
@@ -121,7 +127,7 @@ class PreparedRunTests(unittest.TestCase):
                        {"scenario": "http-error-regression", "scenario_key": "bright-garden-otter"}):
             run_id = self.prepare()
             with self.subTest(change=change):
-                status, body = self.post("/api/runs", {**change, "mode": "guided", "prepared_run_id": run_id})
+                status, body = self.claim(run_id, **change, mode="guided")
                 self.assertEqual(status, 202, body)
                 self.assertFalse(body["prepared"])
                 self.assertNotEqual(body["run"]["run_id"], run_id)
@@ -130,28 +136,56 @@ class PreparedRunTests(unittest.TestCase):
     def test_a_stale_or_failed_prepared_run_is_never_handed_out(self):
         run_id = self.prepare()
         server.prepared_runs[run_id]["at"] -= server.PREPARED_RUN_MAX_AGE_SECONDS + 1
-        status, body = self.post("/api/runs", {"scenario": "http-error-regression", "scenario_key": "quiet-river-signal", "mode": "guided", "prepared_run_id": run_id})
+        status, body = self.claim(run_id, scenario="http-error-regression", scenario_key="quiet-river-signal", mode="guided")
         self.assertFalse(body["prepared"])
         self.assertTrue(self.fake.wait_deleted(run_id))
 
         run_id = self.prepare()
         self.fake.states[run_id] = "FAILED"
-        status, body = self.post("/api/runs", {"scenario": "http-error-regression", "scenario_key": "quiet-river-signal", "mode": "guided", "prepared_run_id": run_id})
+        status, body = self.claim(run_id, scenario="http-error-regression", scenario_key="quiet-river-signal", mode="guided")
         self.assertEqual(status, 202, body)
         self.assertFalse(body["prepared"])
         self.assertTrue(self.fake.wait_deleted(run_id))
 
     def test_the_launcher_can_discard_only_a_run_still_waiting_unclaimed(self):
         run_id = self.prepare()
-        status, _body = self.post(f"/api/runs/{run_id}/discard", {})
+        status, _body = self.post(f"/api/runs/{run_id}/discard", {"run_token": self.tokens[run_id]})
         self.assertEqual(status, 202)
         self.assertTrue(self.fake.wait_deleted(run_id))
         # Claimed (or never prepared) runs are not the launcher's to discard.
         claimed = self.prepare()
-        self.post("/api/runs", {"scenario": "http-error-regression", "scenario_key": "quiet-river-signal", "mode": "guided", "prepared_run_id": claimed})
-        status, _body = self.post(f"/api/runs/{claimed}/discard", {})
+        self.claim(claimed, scenario="http-error-regression", scenario_key="quiet-river-signal", mode="guided")
+        status, _body = self.post(f"/api/runs/{claimed}/discard", {"run_token": self.tokens[claimed]})
         self.assertEqual(status, 404)
         self.assertFalse(self.fake.wait_deleted(claimed, timeout=0.3))
+
+    def test_a_run_id_alone_never_discards_claims_or_closes_a_run(self):
+        run_id, other = self.prepare(), self.prepare(key="bright-garden-otter")
+        for token in (None, "guessed", self.tokens[other]):
+            with self.subTest(token=token):
+                status, _body = self.post(f"/api/runs/{run_id}/discard", {} if token is None else {"run_token": token})
+                self.assertEqual(status, 401)
+        self.assertIn(run_id, server.prepared_runs)
+        # Start without the run's token makes a fresh run and leaves the prepared one waiting.
+        status, body = self.post("/api/runs", {"scenario": "http-error-regression", "scenario_key": "quiet-river-signal",
+                                               "mode": "guided", "prepared_run_id": run_id})
+        self.assertEqual(status, 202, body)
+        self.assertFalse(body["prepared"])
+        self.assertIn(run_id, server.prepared_runs)
+        # The started run comes with its own token, which (like its session's) is what closes it.
+        started = body["run"]["run_id"]
+        url = f"http://127.0.0.1:{self.httpd.server_address[1]}/api/runs/{started}"
+        for headers, expected in (({}, 401), ({"Authorization": f"Bearer {self.tokens[run_id]}"}, 401),
+                                  ({"Authorization": f"Bearer {body['session']['connection_token']}"}, 200)):
+            with self.subTest(headers=headers):
+                try:
+                    with urlopen(Request(url, method="DELETE", headers=headers), timeout=10) as response:
+                        status = response.status
+                except HTTPError as error:
+                    status = error.code
+                self.assertEqual(status, expected)
+        self.assertTrue(body["run_token"])
+        self.assertTrue(self.fake.wait_deleted(started))
 
     def test_waiting_runs_are_capped_and_expire(self):
         ids = [self.prepare(key=f"quiet-river-signal-{index}") for index in range(server.MAX_PREPARED_RUNS + 1)]

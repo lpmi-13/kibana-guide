@@ -1,6 +1,20 @@
 name: kibana-guide
 
+# Every lab container runs without Linux capabilities and can't gain privileges (setuid binaries). The
+# gateway alone keeps the three nginx needs to start its workers as an unprivileged user.
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+# The host names the browser-facing services answer to (DNS rebinding; see kibana-gateway/
+# lab-allowed-hosts.sh). Locally: localhost, 127.0.0.1, [::1] and any names in LAB_ALLOWED_HOSTS.
+# iximiuz/start-lab.sh sets LAB_ALLOW_ANY_HOST=true: that VM is reached only through iximiuz's proxy.
+x-host-policy: &host-policy
+  LAB_ALLOWED_HOSTS: ${LAB_ALLOWED_HOSTS:-}
+  LAB_ALLOW_ANY_HOST: ${LAB_ALLOW_ANY_HOST:-false}
+
 x-service: &microservice
+  <<: *hardening
   build: ./microservice
   restart: unless-stopped
   environment: &service-environment
@@ -27,9 +41,9 @@ services:
       ES_JAVA_OPTS: -Xms512m -Xmx512m
     volumes:
       - elasticsearch-data:/usr/share/elasticsearch/data
-    ports:
-      - "127.0.0.1:9200:9200"
-      - "[::1]:9200:9200"
+    # Not published: it has no security. kibana-gateway publishes 127.0.0.1:9200 for the lab's tools and
+    # refuses requests from web pages there (see its nginx.conf).
+    <<: *hardening
     healthcheck:
       test: [CMD-SHELL, "curl -fsS http://localhost:9200/_cluster/health?wait_for_status=yellow"]
       interval: 10s
@@ -51,11 +65,7 @@ services:
         condition: service_healthy
       log-seeder:
         condition: service_completed_successfully
-    ports:
-      - "127.0.0.1:5044:5044"
-      - "[::1]:5044:5044"
-      - "127.0.0.1:9600:9600"
-      - "[::1]:9600:9600"
+    <<: *hardening
     networks: [observability]
 
   kibana:
@@ -73,6 +83,7 @@ services:
     volumes:
       # Switches off the Kibana features the lab never uses (see the file).
       - ./kibana/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
+    <<: *hardening
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -91,6 +102,15 @@ services:
     ports:
       - "${KIBANA_GATEWAY_BIND:-127.0.0.1}:5601:5601"
       - "[::1]:5601:5601"
+      # Elasticsearch, for the lab's tools only (see nginx.conf): never on another address.
+      - "127.0.0.1:9200:9200"
+      - "[::1]:9200:9200"
+    environment:
+      <<: *host-policy
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # nginx's master starts its workers as the nginx user and hands them their temporary directories.
+    cap_add: [CHOWN, SETGID, SETUID]
     depends_on:
       kibana:
         condition: service_healthy
@@ -111,6 +131,7 @@ services:
     command: ["python", "/app/kibana/setup.py"]
     environment:
       KIBANA_INTERNAL_URL: http://kibana:5601
+    <<: *hardening
     depends_on:
       kibana:
         condition: service_healthy
@@ -118,6 +139,7 @@ services:
     restart: "no"
 
   log-seeder:
+    <<: *hardening
     build: ./microservice
     command: [python, /app/seed.py]
     environment:
@@ -134,9 +156,6 @@ services:
       SERVICE_NAME: api-gateway
       PORT: "8080"
       DEPENDENCIES: http://auth:8081,http://catalog:8082,http://orders:8083
-    ports:
-      - "127.0.0.1:8080:8080"
-      - "[::1]:8080:8080"
 
   auth:
     <<: *microservice
@@ -168,6 +187,7 @@ services:
       PORT: "8084"
 
   scenario-controller:
+    <<: *hardening
     image: kibana-guide-scenario-controller:local
     build:
       context: .
@@ -181,6 +201,7 @@ services:
       SCENARIO_TRACK: ${SCENARIO_TRACK:-mvp}
       RECLAIM_ORPHANED_RUNS: ${RECLAIM_ORPHANED_RUNS:-true}
       KIBANA_EVENT_LOG_RETENTION: ${KIBANA_EVENT_LOG_RETENTION:-7d}
+      MAX_ACTIVE_RUNS: ${MAX_ACTIVE_RUNS:-20}
       ELASTICSEARCH_URL: http://elasticsearch:9200
       KIBANA_URL: http://kibana:5601
       PUBLIC_KIBANA_URL: ${PUBLIC_KIBANA_URL-http://localhost:5601}
@@ -212,11 +233,13 @@ services:
     networks: [observability]
 
   learning-service:
+    <<: *hardening
     build:
       context: .
       dockerfile: learning-service/Dockerfile
     restart: unless-stopped
     environment:
+      <<: *host-policy
       PORT: "8091"
       SCENARIO_CONTROLLER_URL: http://scenario-controller:8092
       ELASTICSEARCH_URL: http://elasticsearch:9200
@@ -242,9 +265,11 @@ services:
     networks: [observability]
 
   browser-telemetry:
+    <<: *hardening
     build: ./telemetry
     restart: unless-stopped
     environment:
+      <<: *host-policy
       LOG_DIR: /var/log/microservices
       PORT: "8090"
       KIBANA_URL: ${TELEMETRY_KIBANA_URL:-http://localhost:5601}

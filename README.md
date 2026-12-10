@@ -48,11 +48,11 @@ A scenario is included only when its demonstration and guided modes show Kibana 
 
 | Component | Purpose | Host port |
 | --- | --- | --- |
-| Elasticsearch | Stores incident, tutorial, and control events | `9200` |
-| Logstash | Tails JSON events and routes them by dataset | `5044`, `9600` |
+| Elasticsearch | Stores incident, tutorial, and control events | `9200` (loopback, through the Kibana gateway) |
+| Logstash | Tails JSON events and routes them by dataset | internal `5044`, `9600` |
 | Kibana | Provisioned investigation surface behind the gateway | internal `5601` |
 | Kibana gateway | Serves Kibana with the built-in coach runtime | `5601` |
-| API gateway | Calls auth, catalog, and orders | `8080` |
+| API gateway | Calls auth, catalog, and orders | internal `8080` |
 | Auth | Simulates identity work | internal `8081` |
 | Catalog | Simulates product work | internal `8082` |
 | Orders | Calls catalog and payments | internal `8083` |
@@ -63,7 +63,7 @@ A scenario is included only when its demonstration and guided modes show Kibana 
 
 The scenario controller writes an immutable manifest for every run. The launcher turns a 10–40 character scenario key into the manifest's numeric seed; reusing the exact key reproduces the allowed variation, while a unique run ID prevents historical evidence from leaking into a replay. The launcher generates clean three-word examples, but user-entered keys may contain any characters. Existing automation can continue to supply numeric seeds directly.
 
-The launcher prepares the selected scenario ahead of Start, with the key on screen: a run doesn't depend on the mode, so Start only attaches the session, and Kibana opens about a second later instead of after the whole preparation. It prepares one run at a time, after a short pause on a card or key, and only while its tab is visible; choosing another card or key, or closing the tab, discards the run it was holding (`POST /api/runs/<id>/discard`, which only touches runs no session has claimed). A run's incident is timed from when it was created, so the learning service hands out a prepared run only within `PREPARED_RUN_MAX_AGE_SECONDS` (180) and deletes it after that; the launcher replaces one that is about to expire, a few times at most. At most `MAX_PREPARED_RUNS` (2) wait at once. Only scenarios that seed their own data and saved objects are prepared ahead; one with a live fault or a managed resource (an alert rule) is prepared when it is started, as before.
+The launcher prepares the selected scenario ahead of Start, with the key on screen: a run doesn't depend on the mode, so Start only attaches the session, and Kibana opens about a second later instead of after the whole preparation. It prepares one run at a time, after a short pause on a card or key, and only while its tab is visible; choosing another card or key, or closing the tab, discards the run it was holding (`POST /api/runs/<id>/discard` with the `run_token` it was given, which only touches runs no session has claimed). A run's incident is timed from when it was created, so the learning service hands out a prepared run only within `PREPARED_RUN_MAX_AGE_SECONDS` (180) and deletes it after that; the launcher replaces one that is about to expire, a few times at most. At most `MAX_PREPARED_RUNS` (2) wait at once. Only scenarios that seed their own data and saved objects are prepared ahead; one with a live fault or a managed resource (an alert rule) is prepared when it is started, as before.
 
 ## Run the lab
 
@@ -126,7 +126,7 @@ curl -sS http://localhost:8091/api/runs \
   -d '{"scenario":"deployment-version-regression","scenario_key":"quiet-river-signal","mode":"guided"}'
 ```
 
-Poll the returned run ID until its state is `READY`:
+The reply carries the run ID, the session (with its `connection_token`), and a `run_token`. Either token authorizes replaying or closing that run; the run ID alone does not. Poll the run ID until its state is `READY`:
 
 ```sh
 curl -sS http://localhost:8091/api/runs/RUN_ID
@@ -137,7 +137,14 @@ Run states follow `CREATED → ACTIVATING → WARMING → READY → INVESTIGATIN
 ```sh
 curl -sS -X POST http://localhost:8091/api/runs/RUN_ID/reset \
   -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer RUN_TOKEN' \
   -d '{"scenario_key":"quiet-river-signal","mode":"guided"}'
+```
+
+The reset's reply carries the new run's `run_token`. Close a run, deleting its Space and data, with the same header:
+
+```sh
+curl -sS -X DELETE http://localhost:8091/api/runs/RUN_ID -H 'Authorization: Bearer RUN_TOKEN'
 ```
 
 ## Inspect the evidence
@@ -239,6 +246,17 @@ Stop the lab with `docker compose down`. Logstash keeps service-log read positio
 The five application logs each keep a 100 MiB active file and one backup. Browser telemetry, the scenario controller, and the learning service each keep a 10 MiB active file and one backup. With the default 500-event seed batch, these files use roughly 1.1 GB at most, apart from unusually large single events. Rotated backups are outside Logstash's input pattern, so events can be lost if Logstash stays behind through a rollover. The `logstash-state` volume is expected to stay small, but it has no fixed byte quota.
 
 This stack disables authentication and uses development-sized JVM heaps. It is designed for a local, single-learner lab—not for production or untrusted networks.
+
+### What the lab refuses
+
+The lab has no logins, so the learner's browser is the thing to protect: another site open in the same browser can reach `localhost`. Each published service therefore:
+
+- answers only the host names the lab is opened under (`localhost`, `127.0.0.1`, `[::1]`) and returns `421` for any other, which defeats DNS rebinding. To open the lab under another name, for example with `KIBANA_GATEWAY_BIND=0.0.0.0`, list it in `LAB_ALLOWED_HOSTS` (comma-separated). The iximiuz playground sets `LAB_ALLOW_ANY_HOST=true`, because only its owner can reach its ports;
+- accepts a WebSocket, or a request that changes something, only from the lab's own pages, and returns `403` when the browser names another site in `Origin`;
+- takes a request body only as `application/json` (`415` otherwise), which another site's page can't send without a CORS preflight. The launcher's closing `discard` beacon is the one exception, and it carries its run token;
+- needs a run's token to replay, discard or close it, and the session's token to read its feedback.
+
+Elasticsearch is published only on loopback port `9200` through the Kibana gateway, which refuses any request a web page makes (one with an `Origin`, or a `Sec-Fetch-Site` other than `none`), so `curl` and scripts keep working. Logstash, the API gateway and the scenario controller are not published at all. The controller keeps at most `MAX_ACTIVE_RUNS` (20) runs open at once and answers `429` past that; the telemetry socket accepts `WS_MAX_CONNECTIONS` (32) connections and closes one that sends more than a few events a second. Every container runs with `no-new-privileges` and drops all Linux capabilities. The Kibana gateway keeps only those nginx needs to switch to its worker user. The lab's own images are pinned by digest.
 
 ## Maintainer references
 

@@ -34,10 +34,11 @@ def guided_session():
 
 class FakeHandler:
     do_POST = server.Handler.do_POST
+    refused = server.Handler.refused
 
     def __init__(self):
         self.path = "/api/sessions/guided-test-session/answer"
-        self.headers = {"Authorization": "Bearer test-token"}
+        self.headers = {"Authorization": "Bearer test-token", "Host": "localhost:8091", "Content-Type": "application/json"}
         self.response = None
 
     def read_json(self):
