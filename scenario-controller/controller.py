@@ -30,7 +30,7 @@ KIBANA_URL = os.getenv("KIBANA_URL", "http://kibana:5601").rstrip("/")
 PUBLIC_KIBANA_URL = os.getenv("PUBLIC_KIBANA_URL", "http://localhost:5601").rstrip("/")
 SCENARIO_NAME = os.getenv("SCENARIO", "slow-payments")
 SCENARIO_SEED = os.getenv("SCENARIO_SEED", "")
-AUTO_START = os.getenv("SCENARIO_AUTO_START", "true").lower() in {"1", "true", "yes"}
+AUTO_START = os.getenv("SCENARIO_AUTO_START", "false").lower() in {"1", "true", "yes"}
 LEARNING_DIR = Path(os.getenv("LEARNING_DIR", "/app/learning"))
 LEGACY_SCENARIO_DIR = Path(os.getenv("SCENARIO_DIR", "/app/scenarios"))
 MANIFEST_DIR = Path(os.getenv("MANIFEST_DIR", "/tmp/scenario-manifests"))
@@ -68,6 +68,9 @@ LAB_INDEX_PATTERNS = ["microservices-*", "tutorial-*", "scenario-*", "lab-*"]
 # Kibana's managed template, and re-applied each boot in case Kibana restores its default.
 KIBANA_EVENT_LOG = ".kibana-event-log-ds"
 KIBANA_EVENT_LOG_RETENTION = os.getenv("KIBANA_EVENT_LOG_RETENTION", "7d")
+# The aliases of the indices that hold Spaces (.kibana), data views, searches and dashboards
+# (.kibana_analytics), and alert rules (.kibana_alerting_cases).
+KIBANA_SAVED_OBJECT_INDICES = (".kibana", ".kibana_analytics", ".kibana_alerting_cases")
 LOG_FILE = Path(os.getenv("LOG_DIR", "/tmp")) / "scenario-controller.json"
 LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
 _log_writer = logging.getLogger("scenario-controller")
@@ -1419,7 +1422,8 @@ def seed_background(manifest, stop):
             update_run(run_id, data_streams=sorted(set(run.get("data_streams", [])) | data_streams))
         if stop.is_set():
             return
-        request = Request(f"{ELASTICSEARCH_URL}/_bulk", data=("\n".join(lines) + "\n").encode(), method="POST", headers={"Content-Type": "application/x-ndjson"})
+        # Refreshed at once, off the path to READY, so the learner's first search already finds them.
+        request = Request(f"{ELASTICSEARCH_URL}/_bulk?refresh=true", data=("\n".join(lines) + "\n").encode(), method="POST", headers={"Content-Type": "application/x-ndjson"})
         with urlopen(request, timeout=60) as response:
             result = json.loads(response.read())
         failed = sum(1 for item in result.get("items", []) if any(operation.get("error") for operation in item.values()))
@@ -1481,7 +1485,9 @@ def bulk_seed(manifest):
     # Record these before indexing so lifecycle cleanup can also remove streams
     # created by a partially successful bulk request.
     update_run(manifest["run_id"], data_streams=sorted(data_streams))
-    request = Request(f"{ELASTICSEARCH_URL}/_bulk?refresh=wait_for", data=("\n".join(lines) + "\n").encode(), method="POST", headers={"Content-Type": "application/x-ndjson"})
+    # refresh=true makes the documents searchable before this returns (0.46 s measured). wait_for waited
+    # for the next scheduled refresh instead (1.15 s), or longer on an index that had gone search-idle.
+    request = Request(f"{ELASTICSEARCH_URL}/_bulk?refresh=true", data=("\n".join(lines) + "\n").encode(), method="POST", headers={"Content-Type": "application/x-ndjson"})
     with urlopen(request, timeout=30) as response:
         result = json.loads(response.read())
     if result.get("errors"):
@@ -1588,9 +1594,17 @@ def readiness(manifest, stop):
     if not validators:
         return True, {"completed": 1, "required": 1, "validators": {}}
     timeout = max(int(item.get("timeout_seconds", 90)) for item in validators)
-    deadline = time.monotonic() + timeout
-    latest = {}
-    while not stop.wait(1):
+    started = time.monotonic()
+    deadline = started + timeout
+    # Checked at once: a seeded run's data is nearly always searchable by now (bulk_seed refreshes).
+    # Then often while it is likely to turn ready, and every second after that. Kibana validators
+    # are polled less often, so a run waiting on its alert rules doesn't load Kibana for other learners.
+    fast_delay, fast_window = (
+        (0.5, 15) if any(item["kind"] in {"kibana_api", "kibana_rule_ready"} for item in validators) else (0.15, 5)
+    )
+    latest, delay = {}, 0.0
+    while not stop.wait(delay):
+        delay = fast_delay if time.monotonic() - started < fast_window else 1.0
         all_ready = True
         for validator in validators:
             if validator["kind"] in {"es_count", "es_cardinality"}:
@@ -2002,7 +2016,8 @@ def ensure_lifecycle_management():
     disk is genuinely almost full, not at 95% of a disk it barely uses), an ILM
     policy that expires lab data at LAB_RETENTION, a template that attaches
     the policy and drops replicas to 0 (single node -> replicas are unassignable),
-    and a shorter retention (KIBANA_EVENT_LOG_RETENTION) for Kibana's event log.
+    a faster refresh of Kibana's saved-object indices (so run provisioning doesn't wait
+    on it), and a shorter retention (KIBANA_EVENT_LOG_RETENTION) for Kibana's event log.
     """
     steps = (
         (
@@ -2041,9 +2056,24 @@ def ensure_lifecycle_management():
                     "settings": {
                         "number_of_replicas": 0,
                         "index.lifecycle.name": LAB_ILM_POLICY,
+                        # Set explicitly, so an index never goes search-idle and a learner's first
+                        # search after a quiet spell never waits for a refresh.
+                        "index.refresh_interval": "1s",
                     }
                 },
             },
+        ),
+        (
+            # Kibana writes saved objects with refresh=wait_for, and sets 1s on these indices, so creating a
+            # run's Space, importing its objects and creating its rules each waited up to a second for a
+            # refresh. At 100ms a seeded run reaches READY in about 0.5 s instead of 3 s (measured on
+            # iximiuz, 2026-12-11). They are small, so the extra refreshes cost nothing. Kibana created
+            # them before this runs (the controller waits for kibana-setup). Elasticsearch 9 allows this
+            # direct write to a system index with a deprecation warning.
+            "kibana saved-object refresh",
+            f"{ELASTICSEARCH_URL}/{','.join(KIBANA_SAVED_OBJECT_INDICES)}/_settings",
+            "PUT",
+            {"index.refresh_interval": "100ms"},
         ),
         (
             "kibana event log retention",

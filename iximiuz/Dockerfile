@@ -5,7 +5,7 @@ USER root
 ENV HOME=/root
 
 COPY --chown=laborant:laborant kibana-guide /home/laborant/kibana-guide
-COPY images.tar /opt/kibana-guide/images.tar
+COPY images/ /opt/kibana-guide/images/
 
 RUN <<'EOS'
 set -eu
@@ -14,7 +14,9 @@ for cmd in bash docker runuser sysctl; do
 done
 docker compose version >/dev/null
 id laborant | grep -qw docker
-runuser -u laborant -- test -r /opt/kibana-guide/images.tar
+for image in elasticsearch kibana logstash lab; do
+  runuser -u laborant -- test -r "/opt/kibana-guide/images/$image.tar"
+done
 runuser -u laborant -- test -x /home/laborant/kibana-guide/iximiuz/start-lab.sh
 runuser -u laborant -- test -w /home/laborant/kibana-guide
 EOS

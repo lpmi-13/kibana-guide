@@ -39,8 +39,26 @@ for image in "${images[@]}"; do
 done
 
 echo "Saving ${#images[@]} images into the rootfs build context..."
-docker save -o "${build_context}/images.tar" "${images[@]}"
-chmod 0644 "${build_context}/images.tar"
+# One tarball per Elastic image, and one for the lab's own images (they share their base layers), so
+# that start-lab.sh can start each container as soon as its image is loaded.
+mkdir -p "${build_context}/images"
+lab_images=()
+for image in "${images[@]}"; do
+  case "${image}" in
+    docker.elastic.co/*/elasticsearch:*) docker save -o "${build_context}/images/elasticsearch.tar" "${image}" ;;
+    docker.elastic.co/*/kibana:*) docker save -o "${build_context}/images/kibana.tar" "${image}" ;;
+    docker.elastic.co/*/logstash:*) docker save -o "${build_context}/images/logstash.tar" "${image}" ;;
+    *) lab_images+=("${image}") ;;
+  esac
+done
+docker save -o "${build_context}/images/lab.tar" "${lab_images[@]}"
+for name in elasticsearch kibana logstash lab; do
+  if [[ ! -s "${build_context}/images/${name}.tar" ]]; then
+    echo "error: no ${name} image among: ${images[*]}" >&2
+    exit 1
+  fi
+done
+chmod 0644 "${build_context}"/images/*.tar
 
 echo "Building ${rootfs_image} on ubuntu-docker-${rootfs_release}..."
 docker build --build-arg ROOTFS_RELEASE="${rootfs_release}" \

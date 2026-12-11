@@ -544,7 +544,7 @@ class BackgroundRequestTests(unittest.TestCase):
             controller.bulk_seed(manifest)
             seeded = sum(1 for line in bodies[0][1].splitlines() if line.startswith('{"index"'))
             self.assertEqual(seeded, len(controller.generate_seeded_events(manifest)))
-            self.assertIn("refresh=wait_for", bodies[0][0])
+            self.assertIn("refresh=true", bodies[0][0])
             controller.seed_background(manifest, threading.Event())
             background = sum(1 for line in bodies[1][1].splitlines() if line.startswith('{"index"'))
             self.assertEqual(background, len(controller._background_requests(manifest)))
@@ -556,8 +556,8 @@ class BackgroundRequestTests(unittest.TestCase):
             self.assertEqual(sum(1 for line in lines if line.startswith('{"create"')),
                              len(controller._background_requests(apm)) + len(controller._day_before_requests(apm)))
             bodies.pop()
-            # Nobody waits for it, so it doesn't wait for Elasticsearch's refresh.
-            self.assertNotIn("refresh", bodies[1][0])
+            # Nobody waits for it, but it is refreshed at once so the first search finds it.
+            self.assertIn("refresh=true", bodies[1][0])
             stopped = threading.Event()
             stopped.set()
             controller.seed_background(manifest, stopped)

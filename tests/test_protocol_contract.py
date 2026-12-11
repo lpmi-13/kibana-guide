@@ -645,6 +645,15 @@ class KibanaEventLogRetentionTests(unittest.TestCase):
         self.assertIn(("PUT", f"{controller.ELASTICSEARCH_URL}/_data_stream/.kibana-event-log-ds/_lifecycle", {"data_retention": "7d"}), calls)
         self.assertFalse(any("_index_template/.kibana-event-log" in url for _, url, _ in calls), "Kibana's managed template is left alone")
 
+    def test_each_boot_refreshes_kibanas_saved_object_indices_quickly(self):
+        # Spaces, imports and rules are written with refresh=wait_for: at Kibana's 1s, each waited up to a second.
+        calls = []
+        with patch.object(controller, "http_json", side_effect=lambda url, method="GET", payload=None, **kwargs: calls.append((method, url, payload)) or (200, {})), \
+                patch.object(controller, "emit"):
+            controller.ensure_lifecycle_management()
+        self.assertIn(("PUT", f"{controller.ELASTICSEARCH_URL}/.kibana,.kibana_analytics,.kibana_alerting_cases/_settings",
+                       {"index.refresh_interval": "100ms"}), calls)
+
 
 if __name__ == "__main__":
     unittest.main()

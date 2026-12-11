@@ -31,6 +31,8 @@ x-service: &microservice
     interval: 5s
     timeout: 3s
     retries: 20
+    start_period: 60s
+    start_interval: 1s
 
 services:
   elasticsearch:
@@ -38,7 +40,13 @@ services:
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      # 512 MB sat at 68% used with constant GC (measured 2026-12-08). The VM has 10 GiB.
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      # No GeoIP database download at boot: no scenario uses it.
+      ingest.geoip.downloader.enabled: "false"
+      # A lab VM is disposable and index retention bounds its data, so a full disk never makes the
+      # indices read-only.
+      cluster.routing.allocation.disk.threshold_enabled: "false"
     volumes:
       - elasticsearch-data:/usr/share/elasticsearch/data
     # Not published: it has no security. kibana-gateway publishes 127.0.0.1:9200 for the lab's tools and
@@ -49,6 +57,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
+      # Checked every second while it starts, so whatever waits on it starts within a second of it.
+      start_period: 120s
+      start_interval: 1s
     networks: [observability]
 
   logstash:
@@ -84,14 +95,18 @@ services:
       # Switches off the Kibana features the lab never uses (see the file).
       - ./kibana/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
     <<: *hardening
+    # Started with Elasticsearch, not after it: Kibana retries Elasticsearch itself, and its plugin setup
+    # (about 20 s) then overlaps Elasticsearch's start. Whatever needs Kibana waits on its healthcheck.
     depends_on:
       elasticsearch:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: [CMD-SHELL, "curl -fsS http://localhost:5601/api/status"]
       interval: 10s
       timeout: 5s
       retries: 30
+      start_period: 180s
+      start_interval: 1s
     networks: [observability]
 
   kibana-gateway:
@@ -123,6 +138,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 60s
+      start_interval: 1s
     networks: [observability]
 
   kibana-setup:
@@ -197,7 +214,7 @@ services:
       PORT: "8092"
       SCENARIO: ${SCENARIO:-slow-payments}
       SCENARIO_SEED: ${SCENARIO_SEED:-20260822}
-      SCENARIO_AUTO_START: ${SCENARIO_AUTO_START:-true}
+      SCENARIO_AUTO_START: ${SCENARIO_AUTO_START:-false}
       SCENARIO_TRACK: ${SCENARIO_TRACK:-mvp}
       RECLAIM_ORPHANED_RUNS: ${RECLAIM_ORPHANED_RUNS:-true}
       KIBANA_EVENT_LOG_RETENTION: ${KIBANA_EVENT_LOG_RETENTION:-7d}
@@ -230,6 +247,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 60s
+      start_interval: 1s
     networks: [observability]
 
   learning-service:
@@ -262,6 +281,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 60s
+      start_interval: 1s
     networks: [observability]
 
   browser-telemetry:
@@ -292,6 +313,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 60s
+      start_interval: 1s
     networks: [observability]
 
   scenario-recorder:

@@ -110,13 +110,16 @@ The lab suppresses Kibana's insecure-cluster and public-URL warnings, plus the D
 
 ## Reproduce or reset a run
 
-Set the default startup scenario in `.env`:
+The controller starts no run at boot. To have it start the legacy live-traffic run, set it in `.env`:
 
 ```dotenv
 SCENARIO=slow-payments
 SCENARIO_SEED=20260822
 SCENARIO_AUTO_START=true
 ```
+
+That run's traffic never stops, so it keeps `microservices-*` growing (about 74 MB an hour). None of the
+launcher's scenarios read it: each one seeds its own data.
 
 The launcher suggests a fresh three-word key, but accepts any string from 10 to 40 characters. Reuse an exact key to replay the same scenario parameters, or press the refresh button (↻) beside the key for a fresh variation. The HTTP entry point accepts either `scenario_key` or a numeric `seed`:
 

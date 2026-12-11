@@ -4,6 +4,9 @@ server.host: "0.0.0.0"
 server.shutdownTimeout: "5s"
 elasticsearch.hosts: [ "http://elasticsearch:9200" ]
 monitoring.ui.container.elasticsearch.enabled: true
+# Smaller JS bundles for learners who reach the lab remotely (iximiuz). The gateway asks for pages
+# uncompressed (it rewrites their HTML) and passes the browser's Accept-Encoding for everything else.
+server.compression.brotli.enabled: true
 
 # Features the lab never uses, switched off so every Kibana page loads and starts less code (measured
 # 2026-12-01). The lab uses Discover, Lens and Dashboards, APM, Infrastructure, Alerts and Spaces:
@@ -25,6 +28,8 @@ xpack.osquery.enabled: false
 uiSettings.overrides:
   "agentBuilder:uiamOAuthClientManagement": false
   "aiAssistant:preferredChatExperience": "classic"
+  # Kibana's feature announcements and tours, which would cover the coach's highlights.
+  "hideAnnouncements": true
 aiAssistantManagementSelection.enabled: false
 xpack.observabilityAIAssistant.enabled: false
 xpack.observabilityAIAssistantApp.enabled: false
