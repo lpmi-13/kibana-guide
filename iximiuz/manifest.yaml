@@ -20,7 +20,7 @@ playground:
             - name: laborant
               default: true
           drives:
-            - source: oci://ghcr.io/lpmi-13/kibana-guide-rootfs:v5
+            - source: oci://ghcr.io/lpmi-13/kibana-guide-rootfs:v6
               mount: /
               size: 35GiB
           network:
